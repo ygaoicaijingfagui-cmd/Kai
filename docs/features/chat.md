@@ -1,6 +1,6 @@
 # Chat & Conversations
 
-**Last verified:** 2026-10-02
+**Last verified:** 2026-12-11
 
 Kai's chat system manages the message history, conversation persistence, file attachments, and speech output. Conversations are service-independent — switching providers does not affect which conversation is loaded or restored. Multiple conversations are persisted and browsable via a history sheet.
 
@@ -64,10 +64,11 @@ Auto-derived from the first user message when a conversation is saved for the fi
 
 ## File Attachments
 
-Multiple files can be attached to a single prompt. Each file is added one at a time via the file picker or drag-and-drop, and appears as a chip below the input. Clicking a chip removes that specific file from the queue. All queued files are cleared after the prompt is sent. Three categories of files are supported:
+Multiple files can be attached to a single prompt. Images can be selected together via a dedicated photo button beside the input; other files are added one at a time via the file picker or drag-and-drop. Each attachment appears as a chip below the input. Clicking a chip removes that specific file from the queue. All queued files are cleared after the prompt is sent. Three categories of files are supported:
 
 ### Images
-- Attach via file picker or drag-and-drop
+- Attach via the dedicated photo button, file picker, or drag-and-drop
+- The photo button opens the system image picker and supports selecting multiple images in one visit. It is hidden when the active service/model does not accept images; selected images pass through the same attachment validation as files. On Android devices without a system Photo Picker, the platform may fall back to a document picker.
 - Compressed to JPEG and Base64-encoded
 - Maximum raw input size: 50 MB; maximum size after compression: 15 MB — rejected with a size error if exceeded
 - Sent as `image_url` (OpenAI-compatible), `image` block (Anthropic), or `inline_data` (Gemini)
@@ -121,7 +122,7 @@ Multiple files can be attached to a single prompt. Each file is added one at a t
 - **Top bar**: Chat History (only when other saved conversations exist), New Chat (only when the current chat has messages), a Sandbox toggle (Android only; it flashes briefly while a shell command runs), TTS toggle, Settings (on mobile; on non-mobile, Settings is in the navigation tab bar)
 - **Scroll to bottom**: a small floating action button (down arrow) appears when the user has scrolled up past the latest messages; tapping it animates back to the bottom
 - **Messages**: user (right-aligned, with optional image preview), assistant (Markdown-rendered + action buttons), tool executing (spinner), loading indicator, error with retry (or free-provider suggestions panel when Free is rate-limited with no services configured). When the fallback chain answered with an alternate service rather than the user's selected one, a small "Answered by …" label is shown under the assistant message naming the service that produced the response
-- **Input**: text field, send/stop button, attachment button, file chip
+- **Input**: text field, send/stop button, photo and file attachment buttons, file chip
 - **Empty state**: animated logo + welcome message
 - **Drag-and-drop**: supported for file attachments
 - **History sheet**: bottom sheet listing saved conversations with title, date, active highlight, and delete

@@ -65,11 +65,14 @@ import com.inspiredandroid.kai.ui.gradientBrush
 import com.inspiredandroid.kai.ui.handCursor
 import com.inspiredandroid.kai.ui.outlineTextFieldColors
 import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.dialogs.FileKitMode
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.extension
 import io.github.vinceglb.filekit.name
 import kai.composeapp.generated.resources.Res
+import kai.composeapp.generated.resources.attach_file
+import kai.composeapp.generated.resources.attach_images
 import kai.composeapp.generated.resources.ic_attach
 import kai.composeapp.generated.resources.ic_file
 import kai.composeapp.generated.resources.ic_image
@@ -186,6 +189,18 @@ fun QuestionInput(
             null
         }
 
+        val allowImageAttachment = supportedFileExtensions.any { it.lowercase() in imageExtensions }
+        val imagePickerLauncher = if (allowImageAttachment) {
+            rememberFilePickerLauncher(
+                type = FileKitType.Image,
+                mode = FileKitMode.Multiple(),
+            ) { images ->
+                images?.forEach(addFile)
+            }
+        } else {
+            null
+        }
+
         val focusRequester = remember { FocusRequester() }
         // The cap is expressed in dp but bounds a number of text lines, so it has to
         // grow with the font scale — otherwise the composer shows a single line of
@@ -264,12 +279,25 @@ fun QuestionInput(
             },
             leadingIcon = if (filePickerLauncher != null) {
                 {
-                    CircleIconButton(
-                        icon = vectorResource(Res.drawable.ic_attach),
-                        onClick = { filePickerLauncher.launch() },
+                    Row(
                         modifier = Modifier.padding(start = 7.dp),
-                        tint = MaterialTheme.colorScheme.onBackground,
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (imagePickerLauncher != null) {
+                            CircleIconButton(
+                                icon = vectorResource(Res.drawable.ic_image),
+                                onClick = { imagePickerLauncher.launch() },
+                                contentDescription = stringResource(Res.string.attach_images),
+                                tint = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
+                        CircleIconButton(
+                            icon = vectorResource(Res.drawable.ic_attach),
+                            onClick = { filePickerLauncher.launch() },
+                            contentDescription = stringResource(Res.string.attach_file),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
                 }
             } else {
                 null
@@ -378,6 +406,7 @@ internal fun CircleIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    contentDescription: String? = null,
 ) {
     Box(
         modifier = modifier
@@ -390,7 +419,7 @@ internal fun CircleIconButton(
         Icon(
             imageVector = icon,
             modifier = Modifier.size(24.dp),
-            contentDescription = null,
+            contentDescription = contentDescription,
             tint = tint,
         )
     }
