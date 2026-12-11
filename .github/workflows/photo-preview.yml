@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      KEYSTORE_FILE: ${{ runner.temp }}/kai-yi-signing.p12
+      KEYSTORE_FILE: ${{ github.workspace }}/.kai-yi-signing.p12
       KEYSTORE_PASSWORD: ${{ secrets.KAI_YI_KEYSTORE_PASSWORD }}
       KEY_ALIAS: kai-yi-preview
       KEY_PASSWORD: ${{ secrets.KAI_YI_KEYSTORE_PASSWORD }}
