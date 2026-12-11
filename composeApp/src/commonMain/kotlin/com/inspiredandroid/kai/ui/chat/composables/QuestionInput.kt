@@ -277,7 +277,7 @@ fun QuestionInput(
             } else {
                 KeyboardActions() // No keyboard send action on mobile
             },
-            leadingIcon = if (filePickerLauncher != null) {
+            leadingIcon = if (filePickerLauncher != null || imagePickerLauncher != null) {
                 {
                     Row(
                         modifier = Modifier.padding(start = 7.dp),
@@ -291,12 +291,14 @@ fun QuestionInput(
                                 tint = MaterialTheme.colorScheme.onBackground,
                             )
                         }
-                        CircleIconButton(
-                            icon = vectorResource(Res.drawable.ic_attach),
-                            onClick = { filePickerLauncher.launch() },
-                            contentDescription = stringResource(Res.string.attach_file),
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
+                        if (filePickerLauncher != null) {
+                            CircleIconButton(
+                                icon = vectorResource(Res.drawable.ic_attach),
+                                onClick = { filePickerLauncher.launch() },
+                                contentDescription = stringResource(Res.string.attach_file),
+                                tint = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
                     }
                 }
             } else {
