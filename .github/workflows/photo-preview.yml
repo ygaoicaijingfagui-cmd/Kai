@@ -1,4 +1,4 @@
-name: Build Kai photo-picker preview APK
+name: Build Kai Yi
 
 on:
   push:
@@ -13,6 +13,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      KEYSTORE_FILE: ${{ runner.temp }}/kai-yi-signing.p12
+      KEYSTORE_PASSWORD: ${{ secrets.KAI_YI_KEYSTORE_PASSWORD }}
+      KEY_ALIAS: kai-yi-preview
+      KEY_PASSWORD: ${{ secrets.KAI_YI_KEYSTORE_PASSWORD }}
+      KAI_YI_VERSION_CODE: ${{ 2000 + github.run_number }}
+      KAI_YI_VERSION_NAME: 3.3.0-preview.${{ github.run_number }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -32,13 +39,22 @@ jobs:
       - name: Install Android SDK components
         run: sdkmanager "platforms;android-37.1" "ndk;29.0.14206865"
 
-      - name: Build standalone Foss debug APK
-        run: ./gradlew --no-daemon :androidApp:assembleFossDebug
+      - name: Restore fixed signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KAI_YI_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "Missing KAI_YI_KEYSTORE_BASE64 repository secret"; exit 1; }
+          test -n "$KEYSTORE_PASSWORD" || { echo "Missing KAI_YI_KEYSTORE_PASSWORD repository secret"; exit 1; }
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+
+      - name: Build signed standalone APK
+        run: ./gradlew --no-daemon :androidApp:assembleFossRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: kai-photo-preview-debug
-          path: androidApp/build/outputs/apk/foss/debug/*.apk
+          name: kai-yi-signed-release
+          path: androidApp/build/outputs/apk/foss/release/*.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30

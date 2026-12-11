@@ -24,11 +24,9 @@ android {
             libs.versions.android.targetSdk
                 .get()
                 .toInt()
-        versionCode =
-            libs.versions.android.versionCode
-                .get()
-                .toInt()
-        versionName = libs.versions.appVersion.get()
+        versionCode = System.getenv("KAI_YI_VERSION_CODE")?.toIntOrNull()
+            ?: libs.versions.android.versionCode.get().toInt()
+        versionName = System.getenv("KAI_YI_VERSION_NAME") ?: libs.versions.appVersion.get()
     }
 
     flavorDimensions += "distribution"
@@ -58,7 +56,7 @@ android {
                 storeFile = file(ksFile)
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEYSTORE_PASSWORD")
+                keyPassword = System.getenv("KEY_PASSWORD") ?: System.getenv("KEYSTORE_PASSWORD")
             }
         }
     }
