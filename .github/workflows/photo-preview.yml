@@ -18,8 +18,6 @@ jobs:
       KEYSTORE_PASSWORD: ${{ secrets.KAI_YI_KEYSTORE_PASSWORD }}
       KEY_ALIAS: kai-yi-preview
       KEY_PASSWORD: ${{ secrets.KAI_YI_KEYSTORE_PASSWORD }}
-      KAI_YI_VERSION_CODE: ${{ 2000 + github.run_number }}
-      KAI_YI_VERSION_NAME: 3.3.0-preview.${{ github.run_number }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -38,6 +36,11 @@ jobs:
 
       - name: Install Android SDK components
         run: sdkmanager "platforms;android-37.1" "ndk;29.0.14206865"
+
+      - name: Set preview version
+        run: |
+          echo "KAI_YI_VERSION_CODE=$((2000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "KAI_YI_VERSION_NAME=3.3.0-preview.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 
       - name: Restore fixed signing key
         env:
