@@ -1,6 +1,9 @@
 name: Build Kai photo-picker preview APK
 
 on:
+  push:
+    branches:
+      - feature/photo-picker-preview
   workflow_dispatch:
 
 permissions:
