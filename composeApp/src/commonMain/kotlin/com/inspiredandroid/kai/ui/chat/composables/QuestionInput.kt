@@ -178,8 +178,7 @@ fun QuestionInput(
             }
         }
 
-        val allowFileAttachment = supportedFileExtensions.isNotEmpty()
-        val filePickerLauncher = if (allowFileAttachment) {
+        val filePickerLauncher = if (supportedFileExtensions.isNotEmpty()) {
             rememberFilePickerLauncher(
                 type = FileKitType.File(extensions = supportedFileExtensions),
             ) { file ->
@@ -189,17 +188,13 @@ fun QuestionInput(
             null
         }
 
-        val allowImageAttachment = supportedFileExtensions.any { it.lowercase() in imageExtensions }
-        val imagePickerLauncher = if (allowImageAttachment) {
-            rememberFilePickerLauncher(
-                type = FileKitType.Image,
-                mode = FileKitMode.Multiple(),
-            ) { images ->
-                images?.forEach(addFile)
-            }
-        } else {
-            null
+        val imagePickerLauncher = rememberFilePickerLauncher(
+            type = FileKitType.Image,
+            mode = FileKitMode.Multiple(),
+        ) { images ->
+            images?.forEach(addFile)
         }
+
 
         val focusRequester = remember { FocusRequester() }
         // The cap is expressed in dp but bounds a number of text lines, so it has to

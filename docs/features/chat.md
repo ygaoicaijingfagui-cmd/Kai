@@ -68,12 +68,11 @@ Multiple files can be attached to a single prompt. Images can be selected togeth
 
 ### Images
 - Attach via the dedicated photo button, file picker, or drag-and-drop
-- The photo button opens the system image picker and supports selecting multiple images in one visit. It is hidden when the active service/model does not accept images; selected images pass through the same attachment validation as files. On Android devices without a system Photo Picker, the platform may fall back to a document picker.
+- The photo button opens the system image picker and supports selecting multiple images in one visit. It remains available regardless of the active model; models that cannot process images may ignore them; selected images pass through the same attachment validation as files. On Android devices without a system Photo Picker, the platform may fall back to a document picker.
 - Compressed to JPEG and Base64-encoded
 - Maximum raw input size: 50 MB; maximum size after compression: 15 MB — rejected with a size error if exceeded
 - Sent as `image_url` (OpenAI-compatible), `image` block (Anthropic), or `inline_data` (Gemini)
-- Not offered on the built-in Free service (its proxy fans out to text-only fallback models that reject multimodal content) or on 1min.AI
-- Also hidden when the active model is known to be text-only (e.g. DeepSeek chat models, GLM text models), even on services that otherwise accept images
+- Built-in Free service and text-only model paths may not process attached images;
 - Shown as a preview thumbnail (max 200dp wide) inside the user message bubble
 - Clicking the thumbnail opens a full-screen viewer with pinch-to-zoom, double-tap to toggle zoom, pan when zoomed, and a close button in the top-right (also dismissable via the Android back button or by tapping the backdrop; desktop has no keyboard shortcut for dismissal)
 
