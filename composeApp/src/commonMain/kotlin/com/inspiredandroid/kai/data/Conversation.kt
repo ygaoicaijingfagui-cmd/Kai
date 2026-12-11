@@ -16,6 +16,7 @@ data class Attachment(
     val data: String,
     val mimeType: String,
     val fileName: String? = null,
+    val sandboxPath: String? = null,
 )
 
 @Serializable

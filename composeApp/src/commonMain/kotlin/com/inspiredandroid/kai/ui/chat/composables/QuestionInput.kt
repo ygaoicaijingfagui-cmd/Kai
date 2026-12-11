@@ -180,7 +180,7 @@ fun QuestionInput(
 
         val filePickerLauncher = if (supportedFileExtensions.isNotEmpty()) {
             rememberFilePickerLauncher(
-                type = FileKitType.File(extensions = supportedFileExtensions),
+                type = FileKitType.File(),
             ) { file ->
                 if (file != null) addFile(file)
             }

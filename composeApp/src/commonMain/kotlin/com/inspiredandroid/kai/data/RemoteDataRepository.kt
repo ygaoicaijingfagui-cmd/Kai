@@ -876,12 +876,34 @@ class RemoteDataRepository(
         }
         // Process every attached file: classify, compress/encode, and build an Attachment.
         // readBytes() is suspend, so this happens before the StateFlow.update block.
+        val sandboxReady = sandboxController.status.value.ready
         val attachments = files.map { file ->
             val fileMimeType = file.mimeType()?.toString()
             val fileName = file.name
 
             val category = classifyFile(fileMimeType, fileName)
-            if (category == FileCategory.UNSUPPORTED) throw UnsupportedFileTypeException()
+            if (category == FileCategory.UNSUPPORTED && !sandboxReady) throw UnsupportedFileTypeException()
+            if (file.size() > 50_000_000L) throw FileTooLargeException()
+            // Keep the exact original accessible to tools, including full-resolution images.
+            val sandboxPath = if (sandboxReady) {
+                sandboxController.importFile("/root", file).getOrThrow()
+            } else {
+                null
+            }
+            val fileReference = sandboxPath?.let { "Attachment saved in sandbox: $it\n" }.orEmpty()
+            val referenceOnly = sandboxReady && (
+                category == FileCategory.UNSUPPORTED ||
+                    (category == FileCategory.TEXT && file.size() > MAX_TEXT_FILE_BYTES) ||
+                    (category == FileCategory.PDF && (!currentService().supportsPdf || file.size() > MAX_PDF_BYTES)) ||
+                    (category == FileCategory.IMAGE && (!currentService().supportsImages || !modelSupportsImages(currentModelId())))
+                )
+            if (referenceOnly) {
+                return@map Attachment(
+                    data = Base64.encode(fileReference.encodeToByteArray()),
+                    mimeType = "text/plain",
+                    fileName = fileName,
+                )
+            }
 
             // Reject oversized files by stat size before readBytes(), which would otherwise
             // allocate a ByteArray large enough to OOM the process on multi-GB inputs.
@@ -895,7 +917,7 @@ class RemoteDataRepository(
 
             val rawBytes = file.readBytes()
 
-            when (category) {
+            val attachment = when (category) {
                 FileCategory.IMAGE -> {
                     val compressed = compressImageBytes(rawBytes, fileMimeType ?: "image/jpeg")
                     // compressImageBytes can fall back to the original bytes on failure or on
@@ -904,13 +926,13 @@ class RemoteDataRepository(
                     Attachment(
                         data = Base64.encode(compressed),
                         mimeType = "image/jpeg",
-                        fileName = null,
+                        fileName = fileName,
                     )
                 }
 
                 FileCategory.TEXT -> Attachment(
                     data = Base64.encode(rawBytes),
-                    mimeType = fileMimeType ?: "text/plain",
+                    mimeType = "text/plain",
                     fileName = fileName,
                 )
 
@@ -922,6 +944,7 @@ class RemoteDataRepository(
 
                 FileCategory.UNSUPPORTED -> throw UnsupportedFileTypeException()
             }
+            attachment.copy(sandboxPath = sandboxPath)
         }.toImmutableList()
 
         if (question != null) {
@@ -1624,6 +1647,10 @@ class RemoteDataRepository(
 
     override fun supportedFileExtensions(): List<String> {
         val service = currentService()
+        if (sandboxController.status.value.ready) return supportedFileExtensions + listOf(
+            "pdf", "zip", "7z", "rar", "tar", "gz", "doc", "docx", "xls", "xlsx",
+            "ppt", "pptx", "odt", "ods", "odp", "epub", "apk", "mp3", "mp4", "wav",
+        )
         if (service.isOnDevice) return emptyList()
         // Images are offered only when both the service and the active model accept them —
         // mixed services (e.g. Z.AI) pair text-only models with multimodal ones.

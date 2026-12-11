@@ -93,6 +93,7 @@ import com.inspiredandroid.kai.ui.chat.composables.ServiceSelector
 import com.inspiredandroid.kai.ui.chat.composables.TopBar
 import com.inspiredandroid.kai.ui.chat.composables.TrailingIcon
 import com.inspiredandroid.kai.ui.chat.composables.UserMessage
+import com.inspiredandroid.kai.ui.chat.composables.ToolActivityMessage
 import com.inspiredandroid.kai.ui.chat.composables.WaitingResponseRow
 import com.inspiredandroid.kai.ui.chat.composables.uiErrorText
 import com.inspiredandroid.kai.ui.components.LogoAnimation
@@ -877,11 +878,11 @@ private fun ChatModeScreen(
                                             }
 
                                             History.Role.TOOL_EXECUTING -> {
-                                                // Rendered in WaitingResponseRow below
+                                                ToolActivityMessage(history.toolName.orEmpty(), history.content, running = true)
                                             }
 
                                             History.Role.TOOL -> {
-                                                // Don't show completed tool results in UI
+                                                ToolActivityMessage(history.toolName.orEmpty(), history.content, running = false)
                                             }
                                         }
                                     }

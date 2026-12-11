@@ -514,4 +514,6 @@
     <string name="terminal_sandbox_not_ready">沙盒尚未就绪</string>
     <string name="chat_edit_submission_content_description">编辑提交内容</string>
     <string name="chat_cancel_edit_content_description">取消编辑</string>
+    <string name="activity_running">正在执行</string>
+    <string name="activity_returned">已返回</string>
 </resources>

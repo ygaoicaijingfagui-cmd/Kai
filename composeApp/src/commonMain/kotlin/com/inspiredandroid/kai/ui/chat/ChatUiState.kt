@@ -46,6 +46,7 @@ private fun List<Attachment>.splitForMessage(): AttachmentSplit {
     val prefix = StringBuilder()
     val binaries = mutableListOf<Attachment>()
     for (att in this) {
+        att.sandboxPath?.let { prefix.append("Attachment saved in sandbox: $it\n\n") }
         if (att.mimeType.isTextMimeType()) {
             val decoded = Base64.decode(att.data).decodeToString()
             if (att.fileName != null) prefix.append("--- ${att.fileName} ---\n")
