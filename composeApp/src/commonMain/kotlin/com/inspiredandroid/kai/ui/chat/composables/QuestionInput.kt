@@ -182,6 +182,18 @@ fun QuestionInput(
             )
         }
 
+        val selectedModel = availableServices.firstOrNull()?.modelId.orEmpty()
+        if (files.any { it.extension.lowercase() in imageExtensions } &&
+            !com.inspiredandroid.kai.data.modelSupportsImages(selectedModel)
+        ) {
+            Text(
+                text = "$selectedModel 未启用图片输入，发送时不会传入画面。请切换视觉模型，如 deepseek-flash。",
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
         fun submitQuestion() {
             if (onAttachmentSetup != null) {
                 onAttachmentSetup()
