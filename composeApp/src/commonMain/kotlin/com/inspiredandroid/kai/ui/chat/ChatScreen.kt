@@ -625,6 +625,7 @@ private fun ChatModeScreen(
                 )
             } else {
                 PreviewHooks.controls.invoke()
+                if (!LocalInspectionMode.current) TextTaskCenter()
                 if (!uiState.isLoading && uiState.history.isNotEmpty()) {
                     ConversationBudget(uiState.history, uiState.availableServices.firstOrNull()?.modelId.orEmpty())
                 }

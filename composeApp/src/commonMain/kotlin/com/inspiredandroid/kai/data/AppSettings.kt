@@ -263,6 +263,9 @@ class AppSettings(internal val settings: Settings) {
     fun getMemoryInstructions(): String = settings.getString(KEY_MEMORY_INSTRUCTIONS, DEFAULT_MEMORY_INSTRUCTIONS)
 
     // Agent memories
+    internal fun readTextTasks(): String = settings.getString("kai_text_queue_v1", "[]")
+    internal fun writeTextTasks(value: String) = settings.putString("kai_text_queue_v1", value)
+
     fun getMemoriesJson(): String = settings.getString(KEY_AGENT_MEMORIES, "[]")
 
     /**

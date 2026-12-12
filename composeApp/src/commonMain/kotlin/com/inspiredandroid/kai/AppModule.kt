@@ -136,6 +136,7 @@ val appModule = module {
         )
     }
     single<DataRepository> { get<RemoteDataRepository>() }
+    single { com.inspiredandroid.kai.ui.chat.TextTasks(get<DataRepository>(), get<AppSettings>()) }
     single<SplinterlandsBattleRunner> {
         SplinterlandsBattleRunner(get(), get(), get<DataRepository>(), get<DaemonController>())
     }
