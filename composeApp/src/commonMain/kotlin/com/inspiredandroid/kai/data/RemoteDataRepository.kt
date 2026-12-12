@@ -104,7 +104,7 @@ import kotlin.time.ExperimentalTime
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-private const val MAX_TOOL_ITERATIONS = 15
+private const val BACKGROUND_TOOL_ROUNDS = 15
 private const val MIN_TOOL_DISPLAY_MS = 2000L
 private const val MAX_REPEATED_TOOL_CALLS = 3
 private const val MAX_API_RETRIES = 2
@@ -152,6 +152,7 @@ private data class LoopChatResult(
 private data class AssistantTurn(
     val content: String,
     val reasoningContent: String? = null,
+    val repeatPaused: Boolean = false,
 )
 
 private enum class BailoutReason { LIMIT_REACHED, REPEATING }
@@ -1040,6 +1041,7 @@ class RemoteDataRepository(
                             History(
                                 role = History.Role.ASSISTANT,
                                 content = turn.content,
+                                repeatPaused = turn.repeatPaused,
                                 reasoningContent = turn.reasoningContent,
                                 fallbackServiceName = fallbackServiceName,
                             ),
@@ -1222,17 +1224,18 @@ class RemoteDataRepository(
         systemPrompt: String?,
         history: MutableStateFlow<List<History>>,
     ): AssistantTurn {
-        var iteration = 0
-        val recentSignatures = mutableListOf<String>()
+        var remaining = BACKGROUND_TOOL_ROUNDS
+        val interactive = history === chatHistory
+        var lastBatch = emptyList<String>()
+        var repeats = 0
         while (true) {
-            iteration++
             val visible = history.value.filter { it.role != History.Role.TOOL_EXECUTING }.let { full ->
                 // Trim a request copy only — the history flow is the visible, persisted conversation.
                 strategy.historyContextWindowTokens
                     ?.let { trimHistoryForContext(full, systemPrompt?.length ?: 0, it).ifEmpty { full } }
                     ?: full
             }
-            if (iteration > MAX_TOOL_ITERATIONS) {
+            if (!interactive && remaining-- <= 0) {
                 return AssistantTurn(strategy.bailout(visible, systemPrompt, BailoutReason.LIMIT_REACHED))
             }
             val result = strategy.chat(visible, systemPrompt)
@@ -1244,10 +1247,15 @@ class RemoteDataRepository(
             }
 
             val signatures = result.toolCalls.map { "${it.name}:${it.arguments.hashCode()}" }
-            if (isRepeatingToolCalls(recentSignatures, signatures)) {
+            repeats = if (lastBatch == signatures) repeats + 1 else 1
+            lastBatch = signatures
+            if (repeats >= MAX_REPEATED_TOOL_CALLS) {
+                if (interactive) return AssistantTurn(
+                    content = "已暂停：连续三轮请求相同的工具和参数，第三轮未执行。",
+                    repeatPaused = true,
+                )
                 return AssistantTurn(strategy.bailout(visible, systemPrompt, BailoutReason.REPEATING))
             }
-            recentSignatures.addAll(signatures)
 
             history.update {
                 it.toMutableList().apply {
@@ -1289,27 +1297,7 @@ class RemoteDataRepository(
         }
     }
 
-    /**
-     * Detects if the current batch of tool calls is repeating a recent pattern.
-     */
-    private fun isRepeatingToolCalls(recentSignatures: List<String>, currentSignatures: List<String>): Boolean {
-        if (currentSignatures.isEmpty()) return false
-        // Count how many consecutive times the same signature set appeared at the tail
-        val batchSize = currentSignatures.size
-        var consecutiveCount = 0
-        var i = recentSignatures.size - batchSize
-        while (i >= 0) {
-            val slice = recentSignatures.subList(i, i + batchSize)
-            if (slice == currentSignatures) {
-                consecutiveCount++
-                i -= batchSize
-            } else {
-                break
-            }
-        }
-        // +1 for the current batch that's about to be executed
-        return consecutiveCount + 1 >= MAX_REPEATED_TOOL_CALLS
-    }
+
 
     /**
      * Makes a final OpenAI-compatible API call without tools, asking the model to summarize.

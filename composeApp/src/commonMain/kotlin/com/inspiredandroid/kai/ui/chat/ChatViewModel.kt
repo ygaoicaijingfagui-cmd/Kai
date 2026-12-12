@@ -248,11 +248,11 @@ class ChatViewModel(
                 dataRepository.ask(strippedQuestion, files, uiSubmission, activeSkillId)
 
                 // Auto-retry in interactive mode if the response has no valid kai-ui
-                if (_state.value.isInteractiveMode) {
+                if (_state.value.isInteractiveMode && dataRepository.chatHistory.value.lastOrNull()?.repeatPaused != true) {
                     retryIfNoValidKaiUi()
                 }
 
-                completion = "对话已完成"
+                completion = if (dataRepository.chatHistory.value.lastOrNull()?.repeatPaused == true) "重复调用，已暂停" else "对话已完成"
                 _state.update {
                     it.copy(isLoading = false)
                 }

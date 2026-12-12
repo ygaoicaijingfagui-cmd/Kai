@@ -115,6 +115,7 @@ data class History(
     // back to providers (e.g. DeepSeek) that require it on the next request.
     val reasoningContent: String? = null,
     val toolMillis: Long? = null,
+    val repeatPaused: Boolean = false,
 ) {
     enum class Role {
         USER,

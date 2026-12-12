@@ -623,7 +623,14 @@ private fun ChatModeScreen(
                 )
             } else {
                 PreviewHooks.controls.invoke()
-                if (uiState.isLoading) TaskStrip(uiState.history)
+                if (uiState.isLoading) {
+                    TaskStrip(uiState.history)
+                } else if (uiState.history.lastOrNull()?.repeatPaused == true) {
+                    androidx.compose.material3.TextButton(
+                        enabled = uiState.files.isEmpty(),
+                        onClick = { uiState.actions.ask("请从上次暂停处继续，先核对已有结果，换一种方法，不要重复已完成的操作。") },
+                    ) { Text("继续执行 · 换一种方法") }
+                }
                 Box(Modifier.weight(1f)) {
                     PreviewHooks.wallpaper.invoke()
                     var isDropping by remember {
@@ -1046,7 +1053,8 @@ private fun TaskStrip(history: List<History>) {
         }
     }
     val label = running.joinToString(limit = 3) { it.toolName ?: it.content }.ifBlank { "处理中" }
-    Text("$label · 已返回 ${recent.count { it.role == History.Role.TOOL }} 项 · ${seconds}s",
+    val rounds = recent.count { it.role == History.Role.ASSISTANT && !it.toolCalls.isNullOrEmpty() }
+    Text("工具 $rounds 轮 · $label · 已返回 ${recent.count { it.role == History.Role.TOOL }} 项 · ${seconds}s",
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         style = MaterialTheme.typography.labelMedium, maxLines = 2)
     androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
