@@ -8,5 +8,6 @@ object PreviewHooks {
     var begin: () -> Unit = {}
     var finish: (String) -> Unit = {}
     var wallpaper: @Composable () -> Unit = {}
+    var folder: @Composable ((List<Pair<String, String>>) -> Unit) -> Unit = { _ -> }
     var controls: @Composable () -> Unit = {}
 }

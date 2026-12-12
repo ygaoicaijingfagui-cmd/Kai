@@ -2246,7 +2246,7 @@ class RemoteDataRepository(
 
     override suspend fun askSilentlyWithInstance(instanceId: String, prompt: String, timeoutMs: Long): String {
         val instance = getConfiguredServiceInstances().find { it.instanceId == instanceId }
-            ?: return askSilently(prompt)
+            ?: error("Selected model instance no longer configured")
         val service = Service.fromId(instance.serviceId)
         val messages = listOf(History(role = History.Role.USER, content = prompt))
 

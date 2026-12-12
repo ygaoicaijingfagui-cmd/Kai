@@ -73,6 +73,7 @@ fun installPreview(context: Context) {
         }
         image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.26f) }
     }
+    PreviewHooks.folder = { receive -> FolderImport(receive) }
     PreviewHooks.controls = {
         var notify by remember { mutableStateOf(prefs.getBoolean("notify", false)) }
         fun setNotify(value: Boolean) { notify = value; prefs.edit().putBoolean("notify", value).apply() }
