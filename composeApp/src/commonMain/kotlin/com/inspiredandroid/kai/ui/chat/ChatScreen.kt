@@ -108,6 +108,7 @@ import com.inspiredandroid.kai.ui.markdown.parseMarkdown
 import com.inspiredandroid.kai.ui.sandbox.SandboxTabsContent
 import com.inspiredandroid.kai.ui.settings.SandboxUiState
 import com.inspiredandroid.kai.ui.settings.SandboxViewModel
+import io.github.vinceglb.filekit.extension
 import kai.composeapp.generated.resources.Res
 import kai.composeapp.generated.resources.fallback_answered_by
 import kai.composeapp.generated.resources.fallback_service_failed
@@ -947,7 +948,17 @@ private fun ChatModeScreen(
             }
 
             if (!isSandboxOpen) {
+                val needsSandbox = isSandboxAvailable && uiState.files.any {
+                    it.extension.lowercase() in sandboxAttachmentExtensions
+                }
+                val setupNeeded = if (needsSandbox && !LocalInspectionMode.current) {
+                    val status by koinViewModel<SandboxViewModel>().state.collectAsStateWithLifecycle()
+                    !status.sandboxReady
+                } else {
+                    needsSandbox && previewSandboxState?.sandboxReady != true
+                }
                 QuestionInput(
+                    onAttachmentSetup = if (setupNeeded) ({ isSandboxOpen = true }) else null,
                     files = uiState.files,
                     addFile = uiState.actions.addFile,
                     removeFile = uiState.actions.removeFile,
@@ -1005,3 +1016,8 @@ private fun rememberExecutingTools(history: ImmutableList<History>): ExecutingTo
     }
     return state
 }
+
+private val sandboxAttachmentExtensions = setOf(
+    "zip", "7z", "rar", "tar", "gz", "xz", "bz2", "tgz", "doc", "docx", "xls", "xlsx",
+    "ppt", "pptx", "odt", "ods", "odp", "epub", "apk", "mp3", "mp4", "wav",
+)

@@ -71,6 +71,7 @@ import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.extension
 import io.github.vinceglb.filekit.name
 import kai.composeapp.generated.resources.Res
+import kai.composeapp.generated.resources.attachment_setup_hint
 import kai.composeapp.generated.resources.attach_file
 import kai.composeapp.generated.resources.attach_images
 import kai.composeapp.generated.resources.ic_attach
@@ -101,6 +102,7 @@ fun QuestionInput(
     onSelectService: (String) -> Unit = {},
     installedSkills: ImmutableList<SkillManifest> = persistentListOf(),
     modifier: Modifier = Modifier,
+    onAttachmentSetup: (() -> Unit)? = null,
 ) {
     Column(modifier = modifier) {
         // Slash autocomplete: shown when the user is typing the first token and it starts
@@ -170,7 +172,20 @@ fun QuestionInput(
             }
         }
 
+        if (onAttachmentSetup != null) {
+            Text(
+                text = stringResource(Res.string.attachment_setup_hint),
+                modifier = Modifier.fillMaxWidth().clickable { onAttachmentSetup() }.padding(16.dp),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+
         fun submitQuestion() {
+            if (onAttachmentSetup != null) {
+                onAttachmentSetup()
+                return
+            }
             val text = textState.text
             if (text.isNotBlank()) {
                 ask(text.trim())

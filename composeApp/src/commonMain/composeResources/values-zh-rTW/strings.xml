@@ -516,4 +516,5 @@
     <string name="chat_cancel_edit_content_description">取消編輯</string>
     <string name="activity_running">正在執行</string>
     <string name="activity_returned">已返回</string>
+    <string name="attachment_setup_hint">此附件需要 Linux 沙盒。點此查看或安裝，就緒後返回傳送。</string>
 </resources>

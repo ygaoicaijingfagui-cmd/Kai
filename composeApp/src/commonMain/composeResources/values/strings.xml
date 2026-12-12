@@ -517,4 +517,5 @@
     <string name="chat_cancel_edit_content_description">Cancel edit</string>
     <string name="activity_running">Running</string>
     <string name="activity_returned">Returned</string>
+    <string name="attachment_setup_hint">This attachment needs the Linux sandbox. Tap to set it up, then return to send.</string>
 </resources>
