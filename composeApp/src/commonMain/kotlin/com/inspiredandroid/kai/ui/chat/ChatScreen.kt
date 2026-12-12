@@ -626,12 +626,6 @@ private fun ChatModeScreen(
                         .padding(horizontal = 16.dp),
                 )
             } else {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    if (!LocalInspectionMode.current) TextTaskCenter()
-                    if (PreviewHooks.showBudget.value && !uiState.isLoading && uiState.history.isNotEmpty()) {
-                        ConversationBudget(uiState.history, uiState.availableServices.firstOrNull()?.modelId.orEmpty())
-                    }
-                }
                 if (uiState.isLoading) {
                     TaskStrip(uiState.history)
                 } else if (uiState.history.lastOrNull()?.repeatPaused == true) {
@@ -1011,6 +1005,11 @@ private fun ChatModeScreen(
                     needsSandbox && previewSandboxState?.sandboxReady != true
                 }
                 QuestionInput(
+                    contextRing = {
+                        if (PreviewHooks.showBudget.value) {
+                            ConversationBudget(uiState.history, uiState.availableServices.firstOrNull()?.modelId.orEmpty())
+                        }
+                    },
                     onAttachmentSetup = if (setupNeeded) ({ isSandboxOpen = true }) else null,
                     files = uiState.files,
                     addFile = uiState.actions.addFile,
@@ -1107,8 +1106,18 @@ private fun ConversationBudget(history: List<History>, modelId: String) {
     val total = counts.values.sum()
     val ratio = if (window == null) "窗口未知" else "主模型约 ${total * 100 / window}%（$window）"
     var details by remember { mutableStateOf(false) }
-    androidx.compose.material3.TextButton(onClick = { details = true }) {
-        Text(if (window == null) "约 $total Token" else "上下文 ${total * 100L / window}%", style = MaterialTheme.typography.labelMedium)
+    val fraction = window?.let { (total.toFloat() / it.toFloat()).coerceIn(0f, 1f) }
+    val track = MaterialTheme.colorScheme.outlineVariant
+    val fill = if ((fraction ?: 0f) >= .9f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    androidx.compose.material3.IconButton(onClick = { details = true }, modifier = Modifier.size(36.dp).semantics {
+        contentDescription = "上下文估算：$ratio，约 $total Token"
+    }) {
+        androidx.compose.foundation.Canvas(Modifier.size(18.dp)) {
+            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5.dp.toPx())
+            drawCircle(track, style = stroke)
+            if (fraction != null) drawArc(fill, -90f, 360f * fraction, false, style = stroke)
+            else drawCircle(fill, radius = 1.5.dp.toPx())
+        }
     }
     if (details) androidx.compose.material3.AlertDialog(
         onDismissRequest = { details = false }, title = { Text("上下文估算") },

@@ -13,6 +13,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.Alignment
 import kai.composeapp.generated.resources.Res
 import kai.composeapp.generated.resources.ic_add
+import kai.composeapp.generated.resources.ic_task_center
 import kai.composeapp.generated.resources.ic_arrow_back
 import org.jetbrains.compose.resources.vectorResource
 import com.inspiredandroid.kai.ui.kaiAdaptiveCardBorder
@@ -127,8 +128,10 @@ internal fun TextTaskCenter() {
     val active = rows.count { it.live }
     var open by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
-    TextButton(onClick = { open = true }) {
-        Text(if (active == 0) "任务中心" else "任务 ${active - waiting} 运行 · $waiting 排队", style = MaterialTheme.typography.labelLarge)
+    IconButton(onClick = { open = true }) {
+        BadgedBox(badge = { if (active > 0) Badge { Text(active.toString()) } }) {
+            Icon(vectorResource(Res.drawable.ic_task_center), "任务中心，${active - waiting} 运行，$waiting 排队", tint = MaterialTheme.colorScheme.onBackground)
+        }
     }
     if (!open) return
     val service = tasks.provider()

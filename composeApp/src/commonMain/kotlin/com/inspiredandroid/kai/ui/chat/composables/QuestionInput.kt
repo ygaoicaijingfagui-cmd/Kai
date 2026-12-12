@@ -103,6 +103,7 @@ fun QuestionInput(
     installedSkills: ImmutableList<SkillManifest> = persistentListOf(),
     modifier: Modifier = Modifier,
     onAttachmentSetup: (() -> Unit)? = null,
+    contextRing: @Composable () -> Unit = {},
 ) {
     Column(modifier = modifier) {
         // Slash autocomplete: shown when the user is typing the first token and it starts
@@ -276,6 +277,7 @@ fun QuestionInput(
                             onSelectService = onSelectService,
                         )
                     }
+                    contextRing()
                     if (isLoading) {
                         TrailingIcon(icon = Res.drawable.ic_stop, onClick = cancel, isPulsing = true)
                     } else if (textState.text.isNotBlank()) {

@@ -65,6 +65,7 @@ internal fun TopBar(
                 navigationTabBar()
             }
             Row(modifier = Modifier.align(Alignment.CenterEnd)) {
+                if (!androidx.compose.ui.platform.LocalInspectionMode.current) com.inspiredandroid.kai.ui.chat.TextTaskCenter()
                 if (textToSpeech != null) {
                     SpeechToggleButton(textToSpeech, isSpeechOutputEnabled, isSpeaking, actions)
                 }
@@ -74,6 +75,7 @@ internal fun TopBar(
         Row {
             LeadingButtons(textToSpeech, isSpeechOutputEnabled, isSpeaking, actions, isChatHistoryEmpty, hasSavedConversations, onShowHistory, isSandboxAvailable, isSandboxOpen, isShellExecuting, onToggleSandbox)
             Spacer(Modifier.weight(1f))
+            if (!androidx.compose.ui.platform.LocalInspectionMode.current) com.inspiredandroid.kai.ui.chat.TextTaskCenter()
             if (textToSpeech != null) {
                 SpeechToggleButton(textToSpeech, isSpeechOutputEnabled, isSpeaking, actions)
             }
