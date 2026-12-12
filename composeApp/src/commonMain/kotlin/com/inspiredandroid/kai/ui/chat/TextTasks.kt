@@ -9,6 +9,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.Alignment
+import kai.composeapp.generated.resources.Res
+import kai.composeapp.generated.resources.ic_add
+import kai.composeapp.generated.resources.ic_arrow_back
+import org.jetbrains.compose.resources.vectorResource
+import com.inspiredandroid.kai.ui.kaiAdaptiveCardBorder
+import com.inspiredandroid.kai.ui.kaiAdaptiveCardColors
 import com.inspiredandroid.kai.data.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.Serializable
@@ -119,31 +127,71 @@ internal fun TextTaskCenter() {
     val active = rows.count { it.live }
     var open by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
-    TextButton(onClick = { open = true }) { Text("任务中心 · ${active - waiting} 运行 · $waiting 排队") }
+    TextButton(onClick = { open = true }) {
+        Text(if (active == 0) "任务中心" else "任务 ${active - waiting} 运行 · $waiting 排队", style = MaterialTheme.typography.labelLarge)
+    }
     if (!open) return
     val service = tasks.provider()
     var peerId by remember { mutableStateOf("") }
     val peers = tasks.peers().filter { it.instanceId != service?.instanceId && it.modelId != service?.modelId }
     val peer = peers.firstOrNull { it.instanceId == peerId }
     var tooLong by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = { open = false }) {
-        Surface(shape = MaterialTheme.shapes.large) {
-            Column(Modifier.fillMaxWidth().fillMaxHeight(0.86f).padding(16.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("文本任务", style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = { open = false }) { Text("关闭") }
+    var page by remember { mutableStateOf("任务中心") }
+    var parent by remember { mutableStateOf("任务中心") }
+    var filter by remember { mutableStateOf("全部") }
+    fun back() {
+        when (page) {
+            "任务中心" -> open = false
+            "新建任务" -> page = "任务中心"
+            else -> page = parent
+        }
+        tooLong = false
+    }
+    val visible = (rows.filter { it.live } + rows.filterNot { it.live }.asReversed()).filter {
+        when (filter) {
+            "进行中" -> it.live
+            "完成" -> it.stage == "已完成"
+            "异常" -> !it.live && it.stage != "已完成"
+            else -> true
+        }
+    }
+    Dialog(onDismissRequest = { back() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { back() }) { Icon(vectorResource(Res.drawable.ic_arrow_back), "返回") }
+                    Text(page, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    if (page == "任务中心") IconButton(onClick = { page = "新建任务" }) { Icon(vectorResource(Res.drawable.ic_add), "新建任务") }
                 }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
+                if (tasks.warning.isNotEmpty()) Text(tasks.warning, color = MaterialTheme.colorScheme.error)
+                if (page == "任务中心" || page == "新建任务") Row {
+                    for (target in listOf("智能体", "知识库")) {
+                        TextButton(onClick = { parent = page; page = target }) { Text(target) }
+                    }
+                }
+                if (page == "任务中心") {
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("全部", "进行中", "完成", "异常")) { tab ->
+                            FilterChip(selected = filter == tab, onClick = { filter = tab }, label = { Text(tab) })
+                        }
+                    }
+                }
+                if (tooLong) Text("未加入：草稿超过 4000 字，请缩短。", color = MaterialTheme.colorScheme.error)
+                key(page, filter) {
+                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+                    if (page == "智能体" || page == "知识库") item {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            WorkspacePanel(tasks, page == "智能体") { extra ->
+                                val next = (draft + "\n" + extra + "\n").trimStart()
+                                tooLong = next.length > 4000
+                                if (!tooLong) { draft = next; page = "新建任务" }
+                            }
+                        }
+                    }
+                    if (page == "新建任务") item {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(if (service == null) "请先配置云端模型并排在首位" else "${service.serviceName} · ${service.modelId} · 先计划再生成。")
                         Text("独立于聊天，不调用工具。并行 2 项，保留最近 20 条记录，重启不自动重发。", style = MaterialTheme.typography.bodySmall)
-                        if (tasks.warning.isNotEmpty()) Text(tasks.warning, color = MaterialTheme.colorScheme.error)
-                        WorkspacePanel(tasks) { extra ->
-                            val next = (draft + "\n" + extra + "\n").trimStart()
-                            tooLong = next.length > 4000
-                            if (!tooLong) draft = next
-                        }
-                        if (tooLong) Text("未加入：草稿超过 4000 字，请缩短。")
                         if (peers.isEmpty()) Text("配置另一款云端模型后可启用复核。")
                         peers.forEach { option ->
                             TextButton(onClick = { peerId = if (peer == option) "" else option.instanceId }) {
@@ -151,15 +199,20 @@ internal fun TextTaskCenter() {
                             }
                         }
                         Text(if (peer == null) "提交后草稿发送给主模型，计划及生成共 2 次请求。" else "双模型共 4 次请求。任务全文（含资料）和初稿也会发送给复核模型，主模型负责修订。")
-                        OutlinedTextField(value = draft, onValueChange = { draft = it.take(4000) }, label = { Text("输入独立任务") }, maxLines = 4)
+                        OutlinedTextField(modifier = Modifier.fillMaxWidth(), minLines = 3, value = draft, onValueChange = { draft = it.take(4000) }, label = { Text("输入独立任务") }, maxLines = 4)
                         Button(enabled = service != null && draft.isNotBlank() && active < 10, onClick = {
-                            if (service != null) { tasks.enqueue(draft, service, peer); draft = ""; peerId = ""; tooLong = false }
+                            if (service != null) { tasks.enqueue(draft, service, peer); draft = ""; peerId = ""; tooLong = false; page = "任务中心"; filter = "进行中" }
                         }) { Text(if (active >= 10) "队列已满" else "加入队列") }
                     }
-                    items(rows.filter { it.live } + rows.filterNot { it.live }.asReversed(), key = { it.id }) { row ->
+                    }
+                    if (page == "任务中心" && visible.isEmpty()) item {
+                        Text("暂无任务记录", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedButton(onClick = { page = "新建任务" }) { Text(if (draft.isBlank()) "新建任务" else "继续编辑草稿") }
+                    }
+                    if (page == "任务中心") items(visible, key = { it.id }) { row ->
                         var expanded by remember { mutableStateOf(false) }
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(10.dp)) {
+                        Card(Modifier.fillMaxWidth(), colors = kaiAdaptiveCardColors(), border = kaiAdaptiveCardBorder()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("#${row.id} · ${row.stage} · ${row.model}", color = MaterialTheme.colorScheme.primary)
                                 SelectionContainer {
                                     Column {
@@ -171,12 +224,13 @@ internal fun TextTaskCenter() {
                                 }
                                 Row {
                                     TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起" else "详情") }
-                                    if (!row.live) TextButton(enabled = draft.isBlank(), onClick = { draft = row.prompt }) { Text("复用") }
+                                    if (!row.live) TextButton(enabled = draft.isBlank(), onClick = { draft = row.prompt; page = "新建任务" }) { Text("复用") }
                                     TextButton(onClick = { tasks.stop(row) }) { Text(if (row.live) "取消" else "删除") }
                                 }
                             }
                         }
                     }
+                }
                 }
             }
         }

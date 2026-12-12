@@ -47,6 +47,7 @@ import kotlin.math.roundToInt
 internal fun GeneralContent(uiState: SettingsUiState, actions: SettingsActions) {
     StaggeredSettingsColumns(
         start = {
+            SettingsCard { com.inspiredandroid.kai.PreviewHooks.controls.invoke() }
             if (uiState.showDaemonToggle) {
                 SettingsCard {
                     DaemonModeToggle(

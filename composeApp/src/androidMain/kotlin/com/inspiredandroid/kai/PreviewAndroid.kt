@@ -48,6 +48,7 @@ class PreviewService : android.app.Service() {
 
 fun installPreview(context: Context) {
     val prefs = context.getSharedPreferences("chat_preview", Context.MODE_PRIVATE)
+    PreviewHooks.showBudget.value = prefs.getBoolean("budget", true)
     val revision = mutableStateOf(0)
     val service = Intent(context, PreviewService::class.java)
     PreviewHooks.extract = { ext, bytes -> OfficePreview.read(context, ext, bytes) }
@@ -100,13 +101,26 @@ fun installPreview(context: Context) {
             if (ok) revision.value++ else android.widget.Toast.makeText(context, "无法读取背景图片", 0).show()
             uri = null
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            TextButton(onClick = { pick.launch("image/*") }) { Text("聊天背景") }
-            TextButton(onClick = { file.delete(); revision.value++ }) { Text("恢复默认") }
-            TextButton(onClick = {
-                if (!notify && Build.VERSION.SDK_INT >= 33) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                else setNotify(!notify)
-            }) { Text(if (notify) "完成通知 · 开" else "完成通知 · 关") }
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Text("聊天与任务", style = MaterialTheme.typography.titleMedium)
+            Row {
+                TextButton(onClick = { pick.launch("image/*") }) { Text("选择聊天背景") }
+                TextButton(onClick = { file.delete(); revision.value++ }) { Text("恢复默认") }
+            }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("任务完成通知", Modifier.weight(1f))
+                Switch(checked = notify, onCheckedChange = { enabled ->
+                    if (enabled && Build.VERSION.SDK_INT >= 33) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    else setNotify(enabled)
+                })
+            }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("上下文用量", Modifier.weight(1f))
+                Switch(checked = PreviewHooks.showBudget.value, onCheckedChange = {
+                    PreviewHooks.showBudget.value = it
+                    prefs.edit().putBoolean("budget", it).apply()
+                })
+            }
         }
     }
 }

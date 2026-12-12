@@ -9,5 +9,6 @@ object PreviewHooks {
     var finish: (String) -> Unit = {}
     var wallpaper: @Composable () -> Unit = {}
     var folder: @Composable ((List<Pair<String, String>>) -> Unit) -> Unit = { _ -> }
+    val showBudget = androidx.compose.runtime.mutableStateOf(true)
     var controls: @Composable () -> Unit = {}
 }

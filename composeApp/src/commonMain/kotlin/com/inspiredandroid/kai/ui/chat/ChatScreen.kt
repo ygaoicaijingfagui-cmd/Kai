@@ -61,6 +61,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Alignment.Companion.BottomCenter
 import androidx.compose.ui.Alignment.Companion.CenterEnd
 import androidx.compose.ui.Alignment.Companion.CenterHorizontally
@@ -624,10 +626,11 @@ private fun ChatModeScreen(
                         .padding(horizontal = 16.dp),
                 )
             } else {
-                PreviewHooks.controls.invoke()
-                if (!LocalInspectionMode.current) TextTaskCenter()
-                if (!uiState.isLoading && uiState.history.isNotEmpty()) {
-                    ConversationBudget(uiState.history, uiState.availableServices.firstOrNull()?.modelId.orEmpty())
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    if (!LocalInspectionMode.current) TextTaskCenter()
+                    if (PreviewHooks.showBudget.value && !uiState.isLoading && uiState.history.isNotEmpty()) {
+                        ConversationBudget(uiState.history, uiState.availableServices.firstOrNull()?.modelId.orEmpty())
+                    }
                 }
                 if (uiState.isLoading) {
                     TaskStrip(uiState.history)
@@ -818,6 +821,12 @@ private fun ChatModeScreen(
                                 byAnswerId to suppressed
                             }
 
+                            val toolGroups = remember(uiState.history) {
+                                var turn = 0
+                                uiState.history.groupBy { if (it.role == History.Role.USER) turn++; turn }.values
+                                    .map { group -> group.filter { it.role == History.Role.TOOL } }
+                                    .filter { it.isNotEmpty() }.associateBy { it.first().id }
+                            }
                             val showScrollToBottom by remember {
                                 derivedStateOf {
                                     val lastVisibleItem = listState.layoutInfo.visibleItemsInfo.lastOrNull()
@@ -842,10 +851,10 @@ private fun ChatModeScreen(
                                                         attachments = history.attachments,
                                                     )
                                                     if (history.content.isNotBlank()) {
-                                                        androidx.compose.material3.TextButton(
+                                                        MessageActions("编辑并重发 · 仅文字",
                                                             enabled = !uiState.isLoading && questionInputText.text.isBlank() && uiState.files.isEmpty(),
                                                             onClick = { questionInputText = TextFieldValue(history.content, TextRange(history.content.length)) },
-                                                        ) { Text("编辑并重发 · 仅文字") }
+                                                        )
                                                     }
                                                 }
                                             }
@@ -880,10 +889,10 @@ private fun ChatModeScreen(
                                                         !uiState.isInteractiveMode && !uiState.isLoading &&
                                                         uiState.history.takeLast(40).any { it.id == history.id }
                                                     ) {
-                                                        androidx.compose.material3.TextButton(
+                                                        MessageActions("从此回复创建分支",
                                                             enabled = questionInputText.text.isBlank() && uiState.files.isEmpty(),
                                                             onClick = { uiState.actions.branchAfterReply(source, history.id) },
-                                                        ) { Text("从此回复创建分支") }
+                                                        )
                                                     }
                                                     if (history.fallbackServiceName != null) {
                                                         androidx.compose.material3.Text(
@@ -916,7 +925,17 @@ private fun ChatModeScreen(
                                             }
 
                                             History.Role.TOOL -> {
-                                                ToolActivityMessage(history.toolName.orEmpty(), history.content, running = false, millis = history.toolMillis)
+                                                toolGroups[history.id]?.let { tools ->
+                                                    var showTools by remember { mutableStateOf(false) }
+                                                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                                                        androidx.compose.material3.TextButton(onClick = { showTools = !showTools }) {
+                                                            Text("${tools.size} 次工具调用 · ${if (showTools) "收起" else "查看记录"}", style = MaterialTheme.typography.labelMedium)
+                                                        }
+                                                        if (showTools) tools.forEach { tool ->
+                                                            ToolActivityMessage(tool.toolName.orEmpty(), tool.content, running = false, millis = tool.toolMillis)
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1087,12 +1106,29 @@ private fun ConversationBudget(history: List<History>, modelId: String) {
     }
     val total = counts.values.sum()
     val ratio = if (window == null) "窗口未知" else "主模型约 ${total * 100 / window}%（$window）"
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Text("正文约 $total Token · $ratio", style = MaterialTheme.typography.labelSmall)
-        Text(
-            "提问 ${counts[History.Role.USER] ?: 0} · 回复 ${counts[History.Role.ASSISTANT] ?: 0} · 工具 ${counts[History.Role.TOOL] ?: 0} · 不含系统提示和附件，非账单",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    var details by remember { mutableStateOf(false) }
+    androidx.compose.material3.TextButton(onClick = { details = true }) {
+        Text(if (window == null) "约 $total Token" else "上下文 ${total * 100L / window}%", style = MaterialTheme.typography.labelMedium)
+    }
+    if (details) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { details = false }, title = { Text("上下文估算") },
+        text = { Text("正文约 $total Token · $ratio\n提问 ${counts[History.Role.USER] ?: 0} · 回复 ${counts[History.Role.ASSISTANT] ?: 0} · 工具 ${counts[History.Role.TOOL] ?: 0}\n不含系统提示和附件，不代表实际计费。") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { details = false }) { Text("关闭") } },
+    )
+}
+
+@Composable
+private fun MessageActions(label: String, enabled: Boolean, onClick: () -> Unit) {
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    var visible by remember { mutableStateOf(false) }
+    Box {
+        androidx.compose.material3.IconButton(onClick = { visible = true }) {
+            androidx.compose.foundation.Canvas(Modifier.size(24.dp).semantics { contentDescription = "更多消息操作" }) {
+                for (x in listOf(.25f, .5f, .75f)) drawCircle(tint, size.width / 13, androidx.compose.ui.geometry.Offset(size.width * x, center.y))
+            }
+        }
+        androidx.compose.material3.DropdownMenu(expanded = visible, onDismissRequest = { visible = false }) {
+            androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { visible = false; onClick() })
+        }
     }
 }
