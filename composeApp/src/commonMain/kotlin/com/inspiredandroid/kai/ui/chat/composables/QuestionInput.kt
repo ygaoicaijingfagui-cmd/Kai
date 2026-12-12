@@ -182,24 +182,34 @@ fun QuestionInput(
             )
         }
 
-        val selectedModel = availableServices.firstOrNull()?.modelId.orEmpty()
-        if (files.any { it.extension.lowercase() in imageExtensions } &&
-            !com.inspiredandroid.kai.data.modelSupportsImages(selectedModel)
-        ) {
+        val imageCount = files.count { it.extension.lowercase() in imageExtensions }
+        val onlyImages = imageCount > 0 && files.size == imageCount
+        val selected = availableServices.firstOrNull()
+        val blocked = imageCount > 0 && selected != null &&
+            (!com.inspiredandroid.kai.data.Service.fromId(selected.serviceId).supportsImages ||
+                !com.inspiredandroid.kai.data.modelSupportsImages(selected.modelId))
+        val defaultPrompt = if (imageCount == 1) "请描述这张图片。" else "请按顺序逐张描述这 $imageCount 张图片。"
+        if (imageCount > 0) {
+            val model = selected?.modelId?.ifBlank { selected.serviceName } ?: "当前模型"
             Text(
-                text = "$selectedModel 未启用图片输入，发送时不会传入画面。请切换视觉模型，如 deepseek-flash。",
+                text = when {
+                    blocked -> "$model 不支持直接看图，已暂停发送。请切换视觉模型或移除图片。"
+                    onlyImages && textState.text.isBlank() -> "$model · 不填文字时将发送：$defaultPrompt"
+                    else -> "$model · 已选择 $imageCount 张图片"
+                },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                color = MaterialTheme.colorScheme.error,
+                color = if (blocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
 
         fun submitQuestion() {
+            if (isLoading || blocked) return
             if (onAttachmentSetup != null) {
                 onAttachmentSetup()
                 return
             }
-            val text = textState.text
+            val text = if (onlyImages && textState.text.isBlank()) defaultPrompt else textState.text
             if (text.isNotBlank()) {
                 ask(text.trim())
                 onTextStateChange(TextFieldValue(""))
@@ -292,7 +302,7 @@ fun QuestionInput(
                     contextRing()
                     if (isLoading) {
                         TrailingIcon(icon = Res.drawable.ic_stop, onClick = cancel, isPulsing = true)
-                    } else if (textState.text.isNotBlank()) {
+                    } else if (!blocked && (textState.text.isNotBlank() || onlyImages)) {
                         TrailingIcon(icon = Res.drawable.ic_up, onClick = { submitQuestion() })
                     }
                 }
