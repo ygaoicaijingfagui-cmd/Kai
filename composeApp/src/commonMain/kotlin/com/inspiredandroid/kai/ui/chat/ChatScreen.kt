@@ -843,13 +843,12 @@ private fun ChatModeScreen(
                                                     UserMessage(
                                                         message = history.content,
                                                         attachments = history.attachments,
+                                                        onEdit = if (history.content.isNotBlank() && !uiState.isLoading &&
+                                                            questionInputText.text.isBlank() && uiState.files.isEmpty()
+                                                        ) {
+                                                            { questionInputText = TextFieldValue(history.content, TextRange(history.content.length)) }
+                                                        } else null,
                                                     )
-                                                    if (history.content.isNotBlank()) {
-                                                        MessageActions("编辑并重发 · 仅文字",
-                                                            enabled = !uiState.isLoading && questionInputText.text.isBlank() && uiState.files.isEmpty(),
-                                                            onClick = { questionInputText = TextFieldValue(history.content, TextRange(history.content.length)) },
-                                                        )
-                                                    }
                                                 }
                                             }
 
@@ -858,7 +857,15 @@ private fun ChatModeScreen(
                                                     val isLastAssistant = history.id == lastAssistantId
                                                     val frozen = frozenByAssistantId[history.id]
                                                     val pairedUserId = userIdByAssistantId[history.id]
+                                                    val source = uiState.currentConversationId
                                                     BotMessage(
+                                                        onBranch = if (source != null && source != uiState.heartbeatConversationId &&
+                                                            !uiState.isInteractiveMode && !uiState.isLoading &&
+                                                            questionInputText.text.isBlank() && uiState.files.isEmpty() &&
+                                                            uiState.history.takeLast(40).any { it.id == history.id }
+                                                        ) {
+                                                            { uiState.actions.branchAfterReply(source, history.id) }
+                                                        } else null,
                                                         message = history.content,
                                                         textToSpeech = textToSpeech,
                                                         isSpeaking = uiState.isSpeaking && uiState.isSpeakingContentId == history.id,
@@ -878,16 +885,6 @@ private fun ChatModeScreen(
                                                         },
                                                         reasoningSegments = reasoningSegmentsByAssistantId[history.id] ?: persistentListOf(),
                                                     )
-                                                    val source = uiState.currentConversationId
-                                                    if (source != null && source != uiState.heartbeatConversationId &&
-                                                        !uiState.isInteractiveMode && !uiState.isLoading &&
-                                                        uiState.history.takeLast(40).any { it.id == history.id }
-                                                    ) {
-                                                        MessageActions("从此回复创建分支",
-                                                            enabled = questionInputText.text.isBlank() && uiState.files.isEmpty(),
-                                                            onClick = { uiState.actions.branchAfterReply(source, history.id) },
-                                                        )
-                                                    }
                                                     if (history.fallbackServiceName != null) {
                                                         androidx.compose.material3.Text(
                                                             text = stringResource(Res.string.fallback_answered_by, history.fallbackServiceName),
@@ -1124,20 +1121,4 @@ private fun ConversationBudget(history: List<History>, modelId: String) {
         text = { Text("正文约 $total Token · $ratio\n提问 ${counts[History.Role.USER] ?: 0} · 回复 ${counts[History.Role.ASSISTANT] ?: 0} · 工具 ${counts[History.Role.TOOL] ?: 0}\n不含系统提示和附件，不代表实际计费。") },
         confirmButton = { androidx.compose.material3.TextButton(onClick = { details = false }) { Text("关闭") } },
     )
-}
-
-@Composable
-private fun MessageActions(label: String, enabled: Boolean, onClick: () -> Unit) {
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
-    var visible by remember { mutableStateOf(false) }
-    Box {
-        androidx.compose.material3.IconButton(onClick = { visible = true }) {
-            androidx.compose.foundation.Canvas(Modifier.size(24.dp).semantics { contentDescription = "更多消息操作" }) {
-                for (x in listOf(.25f, .5f, .75f)) drawCircle(tint, size.width / 13, androidx.compose.ui.geometry.Offset(size.width * x, center.y))
-            }
-        }
-        androidx.compose.material3.DropdownMenu(expanded = visible, onDismissRequest = { visible = false }) {
-            androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { visible = false; onClick() })
-        }
-    }
 }

@@ -31,6 +31,7 @@ import com.inspiredandroid.kai.decodeToImageBitmap
 import com.inspiredandroid.kai.ui.components.LocalShowFullScreenImage
 import com.inspiredandroid.kai.ui.handCursor
 import kai.composeapp.generated.resources.Res
+import kai.composeapp.generated.resources.ic_message_pencil
 import kai.composeapp.generated.resources.ic_file
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -43,11 +44,15 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 internal fun UserMessage(
     message: String,
     attachments: ImmutableList<Attachment> = persistentListOf(),
+    onEdit: (() -> Unit)? = null,
 ) {
     val showFullScreen = LocalShowFullScreenImage.current
     SelectionContainer {
         Row(Modifier.padding(16.dp)) {
             Spacer(Modifier.weight(1f))
+            if (onEdit != null) {
+                SmallIconButton(iconResource = Res.drawable.ic_message_pencil, contentDescription = "编辑消息文字", onClick = onEdit)
+            }
             Column(
                 modifier = Modifier
                     .background(

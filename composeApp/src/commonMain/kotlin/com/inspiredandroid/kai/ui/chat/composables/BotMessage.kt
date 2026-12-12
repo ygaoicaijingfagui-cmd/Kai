@@ -47,6 +47,7 @@ import com.inspiredandroid.kai.ui.markdown.MarkdownContent
 import com.inspiredandroid.kai.ui.markdown.parseMarkdown
 import com.inspiredandroid.kai.ui.rememberCopyToClipboard
 import kai.composeapp.generated.resources.Res
+import kai.composeapp.generated.resources.ic_message_branch
 import kai.composeapp.generated.resources.bot_message_copy_content_description
 import kai.composeapp.generated.resources.bot_message_flag_content_description
 import kai.composeapp.generated.resources.bot_message_regenerate_content_description
@@ -80,6 +81,7 @@ internal fun BotMessage(
     frozen: FrozenSubmission? = null,
     onResubmit: ((event: String, data: Map<String, String>) -> Unit)? = null,
     reasoningSegments: ImmutableList<String> = persistentListOf(),
+    onBranch: (() -> Unit)? = null,
 ) {
     val document = remember(message) { parseMarkdown(message) }
     var isEditing by remember(frozen) { mutableStateOf(false) }
@@ -194,6 +196,9 @@ internal fun BotMessage(
                 contentDescription = stringResource(Res.string.bot_message_regenerate_content_description),
                 onClick = onRegenerate,
             )
+        }
+        if (onBranch != null) {
+            SmallIconButton(iconResource = Res.drawable.ic_message_branch, contentDescription = "从此回复创建分支", onClick = onBranch)
         }
         Spacer(Modifier.weight(1f))
     }
