@@ -155,4 +155,6 @@ Running and returned tool calls remain visible in the chat. Tap a row to inspect
 
 Custom Android preview releases currently disable code and resource shrinking after a reported startup crash. They retain the fixed signing key and increasing version codes; startup must be checked on a physical device.
 
-In standard Android chat, attaching a ZIP, Office document or other listed sandbox format before setup shows a tappable hint. Tapping the hint or pressing send opens the sandbox panel without submitting the draft. Return after setup to send manually.
+In standard Android chat, formats without a native reader (such as RAR or legacy DOC) show a tappable setup hint when the sandbox is unavailable. Tapping the hint or pressing send opens the sandbox panel without submitting the draft. Return after setup to send manually.
+
+Android preview: the picker accepts multiple files. For ZIP only the entry names are sent; DOCX, XLSX and PPTX send extracted text, limited to 24,000 characters per file (50 MB native input per request, 8 MB selected XML per document). No macro execution or full-fidelity rendering. With a sandbox the originals are also saved. Editing copies only the text to an empty composer. The chat header offers a local wallpaper and opt-in completion notifications. Foreground service support is best effort, not recovery after process death. The live strip reports elapsed time and returned tools, not a predicted percentage.

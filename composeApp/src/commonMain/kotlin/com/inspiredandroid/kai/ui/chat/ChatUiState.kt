@@ -114,6 +114,7 @@ data class History(
     // Preserved from a tool-call assistant turn so it can be round-tripped
     // back to providers (e.g. DeepSeek) that require it on the next request.
     val reasoningContent: String? = null,
+    val toolMillis: Long? = null,
 ) {
     enum class Role {
         USER,

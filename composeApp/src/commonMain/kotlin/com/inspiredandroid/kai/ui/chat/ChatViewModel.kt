@@ -19,6 +19,7 @@ import com.inspiredandroid.kai.tools.isLocalNetworkUrl
 import com.inspiredandroid.kai.ui.markdown.KaiUiBlock
 import com.inspiredandroid.kai.ui.markdown.KaiUiError
 import com.inspiredandroid.kai.ui.markdown.parseMarkdown
+import com.inspiredandroid.kai.PreviewHooks
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.extension
 import kai.composeapp.generated.resources.Res
@@ -241,6 +242,8 @@ class ChatViewModel(
                 }
                 return@launch
             }
+            var completion = ""
+            PreviewHooks.begin()
             try {
                 dataRepository.ask(strippedQuestion, files, uiSubmission, activeSkillId)
 
@@ -249,10 +252,12 @@ class ChatViewModel(
                     retryIfNoValidKaiUi()
                 }
 
+                completion = "对话已完成"
                 _state.update {
                     it.copy(isLoading = false)
                 }
             } catch (exception: Exception) {
+                completion = if (exception is CancellationException) "" else "对话请求失败"
                 // CancellationException must be re-thrown to properly propagate coroutine cancellation
                 if (exception is CancellationException) throw exception
 
@@ -267,6 +272,8 @@ class ChatViewModel(
                         isLoading = false,
                     )
                 }
+            } finally {
+                PreviewHooks.finish(completion)
             }
         }
     }

@@ -64,6 +64,7 @@
             android:foregroundServiceType="dataSync" />
         <uses-native-library android:name="libvndksupport.so" android:required="false"/>
         <uses-native-library android:name="libOpenCL.so" android:required="false"/>
+        <service android:name="com.inspiredandroid.kai.PreviewService" android:exported="false" android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>

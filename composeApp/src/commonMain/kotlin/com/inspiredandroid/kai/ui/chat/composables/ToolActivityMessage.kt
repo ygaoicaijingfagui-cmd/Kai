@@ -13,21 +13,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import org.jetbrains.compose.resources.stringResource
-import kai.composeapp.generated.resources.Res
-import kai.composeapp.generated.resources.activity_running
-import kai.composeapp.generated.resources.activity_returned
 
 /** Tool output is plain selectable text, never interpreted as interactive model UI. */
 @Composable
-internal fun ToolActivityMessage(name: String, output: String, running: Boolean) {
+internal fun ToolActivityMessage(name: String, output: String, running: Boolean, millis: Long? = null) {
+    val result = remember(output) {
+        runCatching { kotlinx.serialization.json.Json.parseToJsonElement(output) as? kotlinx.serialization.json.JsonObject }.getOrNull()
+    }
+    val code = result?.get("exit_code")?.toString()?.toIntOrNull()
+    val failed = result?.get("success")?.toString() == "false" ||
+        result?.get("error")?.toString()?.let { it != "null" && it != "\"\"" && it != "false" } == true || (code != null && code != 0)
+    val status = when {
+        running -> "● 正在执行"
+        failed -> "✕ 失败"
+        result?.get("success")?.toString() == "true" || code == 0 -> "✓ 成功"
+        else -> "已返回"
+    }
+    val duration = millis?.let { " · $it ms" }.orEmpty()
     var expanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Text(
-            text = "${if (running) stringResource(Res.string.activity_running) else stringResource(Res.string.activity_returned)} · $name ${if (expanded) "▾" else "▸"}",
+            text = "$status · $name$duration ${if (expanded) "▾" else "▸"}",
             modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(8.dp),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         )
         if (expanded && output.isNotBlank()) {
             androidx.compose.foundation.text.selection.SelectionContainer {

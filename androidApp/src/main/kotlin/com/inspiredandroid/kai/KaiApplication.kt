@@ -16,6 +16,7 @@ class KaiApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        installPreview(this)
         startKoin {
             androidContext(this@KaiApplication)
             modules(appModule, sandboxModule)

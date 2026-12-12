@@ -108,6 +108,7 @@ import com.inspiredandroid.kai.ui.markdown.parseMarkdown
 import com.inspiredandroid.kai.ui.sandbox.SandboxTabsContent
 import com.inspiredandroid.kai.ui.settings.SandboxUiState
 import com.inspiredandroid.kai.ui.settings.SandboxViewModel
+import com.inspiredandroid.kai.PreviewHooks
 import io.github.vinceglb.filekit.extension
 import kai.composeapp.generated.resources.Res
 import kai.composeapp.generated.resources.fallback_answered_by
@@ -621,7 +622,10 @@ private fun ChatModeScreen(
                         .padding(horizontal = 16.dp),
                 )
             } else {
+                PreviewHooks.controls.invoke()
+                if (uiState.isLoading) TaskStrip(uiState.history)
                 Box(Modifier.weight(1f)) {
+                    PreviewHooks.wallpaper.invoke()
                     var isDropping by remember {
                         mutableStateOf(false)
                     }
@@ -824,6 +828,12 @@ private fun ChatModeScreen(
                                                         message = history.content,
                                                         attachments = history.attachments,
                                                     )
+                                                    if (history.content.isNotBlank()) {
+                                                        androidx.compose.material3.TextButton(
+                                                            enabled = !uiState.isLoading && questionInputText.text.isBlank() && uiState.files.isEmpty(),
+                                                            onClick = { questionInputText = TextFieldValue(history.content, TextRange(history.content.length)) },
+                                                        ) { Text("编辑并重发 · 仅文字") }
+                                                    }
                                                 }
                                             }
 
@@ -883,7 +893,7 @@ private fun ChatModeScreen(
                                             }
 
                                             History.Role.TOOL -> {
-                                                ToolActivityMessage(history.toolName.orEmpty(), history.content, running = false)
+                                                ToolActivityMessage(history.toolName.orEmpty(), history.content, running = false, millis = history.toolMillis)
                                             }
                                         }
                                     }
@@ -949,7 +959,8 @@ private fun ChatModeScreen(
 
             if (!isSandboxOpen) {
                 val needsSandbox = isSandboxAvailable && uiState.files.any {
-                    it.extension.lowercase() in sandboxAttachmentExtensions
+                    it.extension.lowercase() in sandboxAttachmentExtensions &&
+                        !(PreviewHooks.extract != null && it.extension.lowercase() in PreviewHooks.formats)
                 }
                 val setupNeeded = if (needsSandbox && !LocalInspectionMode.current) {
                     val status by koinViewModel<SandboxViewModel>().state.collectAsStateWithLifecycle()
@@ -1021,3 +1032,22 @@ private val sandboxAttachmentExtensions = setOf(
     "zip", "7z", "rar", "tar", "gz", "xz", "bz2", "tgz", "doc", "docx", "xls", "xlsx",
     "ppt", "pptx", "odt", "ods", "odp", "epub", "apk", "mp3", "mp4", "wav",
 )
+
+@Composable
+private fun TaskStrip(history: List<History>) {
+    val recent = history.takeLastWhile { it.role != History.Role.USER }
+    val running = recent.filter { it.role == History.Role.TOOL_EXECUTING }
+    var seconds by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        val mark = kotlin.time.TimeSource.Monotonic.markNow()
+        while (true) {
+            kotlinx.coroutines.delay(1000L)
+            seconds = mark.elapsedNow().inWholeSeconds
+        }
+    }
+    val label = running.joinToString(limit = 3) { it.toolName ?: it.content }.ifBlank { "处理中" }
+    Text("$label · 已返回 ${recent.count { it.role == History.Role.TOOL }} 项 · ${seconds}s",
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.labelMedium, maxLines = 2)
+    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+}

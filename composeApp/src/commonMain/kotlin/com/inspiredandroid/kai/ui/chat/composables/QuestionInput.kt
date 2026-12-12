@@ -196,8 +196,9 @@ fun QuestionInput(
         val filePickerLauncher = if (supportedFileExtensions.isNotEmpty()) {
             rememberFilePickerLauncher(
                 type = FileKitType.File(),
-            ) { file ->
-                if (file != null) addFile(file)
+                mode = FileKitMode.Multiple(),
+            ) { selected ->
+                selected?.forEach(addFile)
             }
         } else {
             null

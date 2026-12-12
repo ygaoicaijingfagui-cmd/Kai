@@ -96,6 +96,7 @@ import kotlinx.serialization.json.putJsonObject
 import org.jetbrains.compose.resources.getString
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import com.inspiredandroid.kai.PreviewHooks
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -679,6 +680,7 @@ class RemoteDataRepository(
                             role = History.Role.TOOL,
                             content = result,
                             toolCallId = callId,
+                            toolMillis = elapsed,
                             toolName = name,
                         ),
                     )
@@ -877,12 +879,15 @@ class RemoteDataRepository(
         // Process every attached file: classify, compress/encode, and build an Attachment.
         // readBytes() is suspend, so this happens before the StateFlow.update block.
         val sandboxReady = sandboxController.status.value.ready
+        var previewBudget = 50_000_000L
         val attachments = files.map { file ->
             val fileMimeType = file.mimeType()?.toString()
             val fileName = file.name
 
             val category = classifyFile(fileMimeType, fileName)
-            if (category == FileCategory.UNSUPPORTED && !sandboxReady) throw UnsupportedFileTypeException()
+            val ext = fileName.substringAfterLast('.', "").lowercase()
+            val reader = PreviewHooks.extract?.takeIf { ext in PreviewHooks.formats }
+            if (category == FileCategory.UNSUPPORTED && !sandboxReady && reader == null) throw UnsupportedFileTypeException()
             if (file.size() > 50_000_000L) throw FileTooLargeException()
             // Keep the exact original accessible to tools, including full-resolution images.
             val sandboxPath = if (sandboxReady) {
@@ -891,6 +896,23 @@ class RemoteDataRepository(
                 null
             }
             val fileReference = sandboxPath?.let { "Attachment saved in sandbox: $it\n" }.orEmpty()
+            if (reader != null) {
+                val size = file.size()
+                if (size !in 1L..previewBudget) throw FileTooLargeException()
+                previewBudget -= size
+                val bytes = file.readBytes()
+                if (bytes.size.toLong() != size) throw FileTooLargeException()
+                val preview = try {
+                    reader(ext, bytes)
+                } catch (_: Exception) {
+                    if (sandboxPath == null) throw UnsupportedFileTypeException()
+                    "无法原生预览，请使用沙盒读取。"
+                }
+                return@map Attachment(
+                    data = Base64.encode((fileReference + preview).encodeToByteArray()),
+                    mimeType = "text/plain", fileName = fileName, sandboxPath = sandboxPath,
+                )
+            }
             val referenceOnly = sandboxReady && (
                 category == FileCategory.UNSUPPORTED ||
                     (category == FileCategory.TEXT && file.size() > MAX_TEXT_FILE_BYTES) ||
@@ -1251,12 +1273,13 @@ class RemoteDataRepository(
                     for (entry in h) {
                         if (entry.role != History.Role.TOOL_EXECUTING) add(entry)
                     }
-                    for ((callId, name, content) in toolResults) {
+                    for ((callId, name, content, millis) in toolResults) {
                         add(
                             History(
                                 role = History.Role.TOOL,
                                 content = content,
                                 toolCallId = callId,
+                                toolMillis = millis,
                                 toolName = name,
                             ),
                         )
@@ -1325,10 +1348,12 @@ class RemoteDataRepository(
      * own flow, so background runs (heartbeat, scheduled tasks) don't leak rows into the open chat.
      * Returns a list of (callId, toolName, result).
      */
+    private data class TimedResult(val id: String, val name: String, val output: String, val ms: Long)
+
     private suspend fun executeToolCallsInParallel(
         toolCalls: List<Triple<String, String, String>>,
         history: MutableStateFlow<List<History>>,
-    ): List<Triple<String, String, String>> {
+    ): List<TimedResult> {
         // Add all TOOL_EXECUTING indicators first
         val executingIds = toolCalls.map { Uuid.random().toString() }
         for ((index, toolCall) in toolCalls.withIndex()) {
@@ -1357,8 +1382,9 @@ class RemoteDataRepository(
             val results = coroutineScope {
                 toolCalls.map { (callId, name, arguments) ->
                     async {
+                        val mark = kotlin.time.TimeSource.Monotonic.markNow()
                         val result = toolExecutor.executeTool(name, arguments, conversationIdSnapshot)
-                        Triple(callId, name, result)
+                        TimedResult(callId, name, result, mark.elapsedNow().inWholeMilliseconds)
                     }
                 }.awaitAll()
             }
@@ -1655,7 +1681,8 @@ class RemoteDataRepository(
         // Images are offered only when both the service and the active model accept them —
         // mixed services (e.g. Z.AI) pair text-only models with multimodal ones.
         val imagesSupported = service.supportsImages && modelSupportsImages(currentModelId())
-        val base = if (imagesSupported) supportedFileExtensions else supportedFileExtensions - imageExtensions
+        val base = (if (imagesSupported) supportedFileExtensions else supportedFileExtensions - imageExtensions) +
+            (if (PreviewHooks.extract != null) PreviewHooks.formats else emptySet())
         return if (service.supportsPdf) base + "pdf" else base
     }
 
