@@ -63,7 +63,9 @@ android {
 
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = true
+            // Keep preview builds unoptimized until release startup is verified on device.
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "../composeApp/proguard-rules.pro")
             signingConfig =
                 if (System.getenv("KEYSTORE_FILE") != null) {
