@@ -4,6 +4,8 @@
 
 package com.inspiredandroid.kai.ui.chat
 
+import com.inspiredandroid.kai.data.ModelCatalog
+import com.inspiredandroid.kai.data.estimatedTextTokens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -623,6 +625,9 @@ private fun ChatModeScreen(
                 )
             } else {
                 PreviewHooks.controls.invoke()
+                if (!uiState.isLoading && uiState.history.isNotEmpty()) {
+                    ConversationBudget(uiState.history, uiState.availableServices.firstOrNull()?.modelId.orEmpty())
+                }
                 if (uiState.isLoading) {
                     TaskStrip(uiState.history)
                 } else if (uiState.history.lastOrNull()?.repeatPaused == true) {
@@ -1068,4 +1073,25 @@ private fun TaskStrip(history: List<History>) {
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         style = MaterialTheme.typography.labelMedium, maxLines = 2)
     androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+}
+
+@Composable
+private fun ConversationBudget(history: List<History>, modelId: String) {
+    val window = remember(modelId) {
+        if (modelId.isBlank()) null else ModelCatalog.lookup(modelId)?.contextWindow?.takeIf { it > 0L }
+    }
+    val counts = remember(history) {
+        history.filterNot { it.role == History.Role.TOOL_EXECUTING }.groupBy { it.role }
+            .mapValues { (_, rows) -> rows.sumOf { estimatedTextTokens(it.content) } }
+    }
+    val total = counts.values.sum()
+    val ratio = if (window == null) "窗口未知" else "主模型约 ${total * 100 / window}%（$window）"
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Text("正文约 $total Token · $ratio", style = MaterialTheme.typography.labelSmall)
+        Text(
+            "提问 ${counts[History.Role.USER] ?: 0} · 回复 ${counts[History.Role.ASSISTANT] ?: 0} · 工具 ${counts[History.Role.TOOL] ?: 0} · 不含系统提示和附件，非账单",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

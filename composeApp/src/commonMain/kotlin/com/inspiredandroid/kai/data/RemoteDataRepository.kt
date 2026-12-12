@@ -1542,21 +1542,17 @@ class RemoteDataRepository(
     /**
      * Compacts chat history by summarizing older messages via an LLM call when the history
      * exceeds a percentage of the context window. Keeps recent exchanges verbatim and replaces
-     * older ones with a single summary. If summarization fails, drops the older turns only when the
-     * history no longer fits the context window; cancellation propagates without touching history.
+     * older ones with a single summary. Failure leaves the chat intact;
+     * cancellation propagates without touching history.
      */
     private suspend fun compactHistoryIfNeeded() {
         // Use primary service's context window for compaction decisions
-        val firstInstance = getConfiguredServiceInstances().firstOrNull() ?: return
-        val service = Service.fromId(firstInstance.serviceId)
-        val modelId = appSettings.getSelectedModelId(service)
+        val modelId = getServiceEntries().firstOrNull()?.modelId ?: return
         val contextWindowTokens = ModelCatalog.estimateContextWindow(modelId)
-
-        val history = chatHistory.value.filter { it.role != History.Role.TOOL_EXECUTING }
-        val systemPromptChars = getActiveSystemPrompt()?.length ?: 0
-        val totalChars = history.sumOf { it.content.length } + systemPromptChars
-        val maxChars = contextWindowTokens * ESTIMATED_CHARS_PER_TOKEN
-        if (totalChars <= (maxChars * COMPACTION_THRESHOLD).toInt()) return
+        val snapshot = chatHistory.value
+        val history = snapshot.filter { it.role != History.Role.TOOL_EXECUTING }
+        val tokens = history.sumOf { estimatedTextTokens(it.content) } + estimatedTextTokens(getActiveSystemPrompt().orEmpty())
+        if (tokens <= (contextWindowTokens * COMPACTION_THRESHOLD).toLong()) return
 
         // Split history: older messages to summarize, recent to keep verbatim
         val userIndices = history.mapIndexedNotNull { index, h ->
@@ -1585,19 +1581,17 @@ class RemoteDataRepository(
             askSilently(summaryPrompt)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            // Summarization failed (offline, rate limit, …). While the history still fits the
-            // context window, keep every turn — a transient error must not erase the conversation.
-            // Only when it no longer fits at all, drop the older turns so the chat can continue.
-            if (totalChars > maxChars) chatHistory.value = recentMessages
+            // Request-level trimming can still run; never erase history on summary failure.
             return
         }
+        if (summary.isBlank() || estimatedTextTokens(summary) >= olderMessages.sumOf { estimatedTextTokens(it.content) }) return
 
         val summaryEntry = History(
             role = History.Role.ASSISTANT,
             content = "[Conversation summary: $summary]",
         )
 
-        chatHistory.value = listOf(summaryEntry) + recentMessages
+        chatHistory.compareAndSet(snapshot, listOf(summaryEntry) + recentMessages)
     }
 
     private fun trimToRecentExchanges(history: List<History>, maxExchanges: Int): List<History> {
