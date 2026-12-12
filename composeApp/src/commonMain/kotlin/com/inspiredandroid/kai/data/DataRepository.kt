@@ -62,6 +62,7 @@ interface DataRepository {
     // Conversation management
     val savedConversations: StateFlow<List<Conversation>>
     fun loadConversations()
+    fun branchAfterReply(sourceId: String, replyId: String): String? = null
     fun loadConversation(id: String)
     suspend fun deleteConversation(id: String)
     fun startNewChat()

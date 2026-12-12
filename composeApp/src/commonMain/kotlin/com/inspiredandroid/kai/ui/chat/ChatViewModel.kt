@@ -67,6 +67,7 @@ class ChatViewModel(
         cancel = ::cancel,
         selectService = ::selectService,
         loadConversation = ::loadConversation,
+        branchAfterReply = ::branchAfterReply,
         deleteConversation = ::deleteConversation,
         clearUnreadHeartbeat = ::clearUnreadHeartbeat,
         clearSnackbar = ::clearSnackbar,
@@ -445,6 +446,11 @@ class ChatViewModel(
     private fun regenerate() {
         dataRepository.regenerate()
         ask(null)
+    }
+
+    private fun branchAfterReply(source: String, reply: String) {
+        if (_state.value.isLoading) return
+        dataRepository.branchAfterReply(source, reply)?.let { loadConversation(it) }
     }
 
     private fun loadConversation(id: String) {

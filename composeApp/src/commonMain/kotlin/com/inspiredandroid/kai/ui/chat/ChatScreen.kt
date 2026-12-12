@@ -869,6 +869,16 @@ private fun ChatModeScreen(
                                                         },
                                                         reasoningSegments = reasoningSegmentsByAssistantId[history.id] ?: persistentListOf(),
                                                     )
+                                                    val source = uiState.currentConversationId
+                                                    if (source != null && source != uiState.heartbeatConversationId &&
+                                                        !uiState.isInteractiveMode && !uiState.isLoading &&
+                                                        uiState.history.takeLast(40).any { it.id == history.id }
+                                                    ) {
+                                                        androidx.compose.material3.TextButton(
+                                                            enabled = questionInputText.text.isBlank() && uiState.files.isEmpty(),
+                                                            onClick = { uiState.actions.branchAfterReply(source, history.id) },
+                                                        ) { Text("从此回复创建分支") }
+                                                    }
                                                     if (history.fallbackServiceName != null) {
                                                         androidx.compose.material3.Text(
                                                             text = stringResource(Res.string.fallback_answered_by, history.fallbackServiceName),

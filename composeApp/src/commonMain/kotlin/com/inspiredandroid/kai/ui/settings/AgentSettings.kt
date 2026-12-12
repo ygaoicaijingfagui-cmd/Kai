@@ -301,6 +301,7 @@ private fun MemoryList(
     isMemoryEnabled: Boolean,
     onToggleMemory: (Boolean) -> Unit,
 ) {
+    var pendingDelete by remember { mutableStateOf<String?>(null) }
     var showAllDialog by remember { mutableStateOf(false) }
     var editingMemory by remember { mutableStateOf<MemoryEntry?>(null) }
 
@@ -323,19 +324,19 @@ private fun MemoryList(
                 SettingsListItem(
                     title = memory.key,
                     subtitle = memory.content,
-                    onDelete = { onDeleteMemory(memory.key) },
+                    onDelete = { pendingDelete = memory.key },
                     deleteContentDescription = stringResource(Res.string.settings_memories_delete),
                     subtitleMaxLines = 3,
                     onClick = { editingMemory = memory },
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            if (sortedMemories.size > previewMemories.size) {
+            if (isMemoryEnabled) {
                 OutlinedButton(
                     onClick = { showAllDialog = true },
                     modifier = Modifier.align(CenterHorizontally).handCursor(),
                 ) {
-                    Text(stringResource(Res.string.settings_memories_show_all, sortedMemories.size))
+                    Text("记忆管理中心 · ${sortedMemories.size}")
                 }
             }
         }
@@ -345,8 +346,20 @@ private fun MemoryList(
         AllMemoriesSheet(
             memories = sortedMemories,
             onDismiss = { showAllDialog = false },
-            onDeleteMemory = onDeleteMemory,
+            onDeleteMemory = { pendingDelete = it },
             onEditMemory = { editingMemory = it },
+        )
+    }
+
+    pendingDelete?.let { key ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除这条记忆？") },
+            text = { Text(key) },
+            confirmButton = {
+                TextButton(onClick = { pendingDelete = null; onDeleteMemory(key) }) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } },
         )
     }
 
@@ -386,7 +399,35 @@ private fun AllMemoriesSheet(
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Spacer(Modifier.height(12.dp))
-            memories.forEach { memory ->
+            var query by remember { mutableStateOf("") }
+            var category by remember { mutableStateOf("全部") }
+            val labels = mapOf("GENERAL" to "通用", "LEARNING" to "经验", "ERROR" to "错误", "PREFERENCE" to "偏好")
+            val results = remember(memories, query, category) {
+                val term = query.trim()
+                memories.filter {
+                    (category == "全部" || labels[it.category.name] == category) &&
+                        (it.key.contains(term, true) || it.content.contains(term, true))
+                }
+            }
+            Text("搜索名称或内容 · ${results.size}/${memories.size}")
+            KaiOutlinedTextField(
+                modifier = Modifier.fillMaxWidth(),
+                value = query,
+                onValueChange = { query = it },
+                minLines = 1,
+                maxLines = 1,
+            )
+            (listOf("全部") + labels.values).chunked(3).forEach { group ->
+                Row {
+                    group.forEach { label ->
+                        TextButton(onClick = { category = label }) {
+                            Text(if (category == label) "✓ $label" else label)
+                        }
+                    }
+                }
+            }
+            if (results.isEmpty()) Text(if (memories.isEmpty()) "还没有记忆" else "没有匹配的记忆")
+            results.forEach { memory ->
                 SettingsListItem(
                     title = memory.key,
                     subtitle = memory.content,

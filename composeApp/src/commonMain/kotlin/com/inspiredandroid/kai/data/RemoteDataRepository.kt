@@ -1697,6 +1697,23 @@ class RemoteDataRepository(
         conversationStorage.loadConversations()
     }
 
+    override fun branchAfterReply(sourceId: String, replyId: String): String? {
+        if (_currentConversationId.value != sourceId) return null
+        val source = savedConversations.value.firstOrNull { it.id == sourceId && it.type == Conversation.TYPE_CHAT } ?: return null
+        val end = source.messages.indexOfFirst { it.id == replyId && it.role == "assistant" && !it.isThinking }
+        if (end < 0) return null
+        val now = Clock.System.now().toEpochMilliseconds()
+        val branch = Conversation(
+            id = Uuid.random().toString(),
+            messages = source.messages.take(end + 1),
+            title = "分支 · ${source.title.take(60)}",
+            createdAt = now,
+            updatedAt = now,
+        )
+        conversationStorage.saveConversation(branch)
+        return branch.id
+    }
+
     override fun loadConversation(id: String) {
         val conversation = savedConversations.value.find { it.id == id } ?: return
 

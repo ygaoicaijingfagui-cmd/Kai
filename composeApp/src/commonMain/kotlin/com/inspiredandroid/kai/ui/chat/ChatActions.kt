@@ -29,4 +29,5 @@ data class ChatActions(
     val sendSmsDraft: (String) -> Unit,
     val discardSmsDraft: (String) -> Unit,
     val consumeComposerPrefill: () -> Unit,
+    val branchAfterReply: (String, String) -> Unit = { _, _ -> },
 )
