@@ -2,7 +2,6 @@
 
 package com.inspiredandroid.kai.ui.settings
 
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,8 +10,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -26,49 +27,63 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.inspiredandroid.kai.ui.KaiOutlinedTextField
+import com.inspiredandroid.kai.canWriteMediaFolder
 import com.inspiredandroid.kai.createSecureSettings
 import com.inspiredandroid.kai.data.MediaKind
 import com.inspiredandroid.kai.data.MediaServiceConfig
 import com.inspiredandroid.kai.data.MediaStore
 import com.inspiredandroid.kai.decodeToImageBitmap
+import com.inspiredandroid.kai.getBackgroundDispatcher
 import com.inspiredandroid.kai.httpClient
 import com.inspiredandroid.kai.network.MediaGenerator
 import com.inspiredandroid.kai.network.MediaOutput
 import com.inspiredandroid.kai.saveMediaFile
+import com.inspiredandroid.kai.ui.KaiOutlinedTextField
 import com.inspiredandroid.kai.ui.kaiAdaptiveCardBorder
 import com.inspiredandroid.kai.ui.kaiAdaptiveCardColors
-import kotlinx.coroutines.launch
-import kotlin.time.Clock
+import io.ktor.client.plugins.HttpTimeout
 import kotlin.random.Random
+import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/**
- * Settings → Media: register image / video generation services and save their output into a
- * user-chosen folder.
- */
+// A paid request outlives the settings tab, but not the app process.
+private object MediaSession {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val generator by lazy {
+        MediaGenerator(httpClient {
+            install(HttpTimeout) {
+                requestTimeoutMillis = 300_000L
+                socketTimeoutMillis = 300_000L
+            }
+        })
+    }
+    var busy by mutableStateOf(false)
+    var status by mutableStateOf("")
+    var error by mutableStateOf<String?>(null)
+    var savedPaths by mutableStateOf<List<String>>(emptyList())
+    var preview by mutableStateOf<ImageBitmap?>(null)
+}
+
 @Composable
-internal fun MediaContent() {
+internal fun MediaContent() = with(MediaSession) {
     val store = remember { MediaStore(createSecureSettings()) }
-    val scope = rememberCoroutineScope()
-    val generator = remember { MediaGenerator(httpClient()) }
-
     var services by remember { mutableStateOf(store.services()) }
     var folder by remember { mutableStateOf(store.folder()) }
     var editor by remember { mutableStateOf<MediaServiceConfig?>(null) }
     var generating by remember { mutableStateOf<MediaServiceConfig?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var savedPaths by remember { mutableStateOf<List<String>>(emptyList()) }
-    var preview by remember { mutableStateOf<ImageBitmap?>(null) }
 
     fun persist(next: List<MediaServiceConfig>) {
         services = next
@@ -221,31 +236,51 @@ internal fun MediaContent() {
             initial = target,
             onDismiss = { if (!busy) generating = null },
             onGenerate = { service, prompt, count ->
+                if (busy) return@MediaGenerateDialog
+                busy = true
                 generating = null
+                val destination = folder.trim().ifBlank { MediaStore.DEFAULT_FOLDER }
                 scope.launch {
-                    busy = true
                     error = null
                     savedPaths = emptyList()
                     preview = null
-                    status = "请求 ${service.model}…"
+                    status = "检查保存目录…"
+                    var submitted = false
                     try {
-                        val outputs: List<MediaOutput> = if (service.kind == MediaKind.IMAGE) {
-                            generator.generateImages(service, prompt, count)
+                        if (!withContext(getBackgroundDispatcher()) { canWriteMediaFolder(destination) }) {
+                            error = "目录不可写，未提交生成。请检查文件权限或更换目录。"
+                            status = destination
+                            return@launch
+                        }
+                        submitted = true
+                        status = "请求 ${service.model}…"
+                        val image = service.kind == MediaKind.IMAGE
+                        val outputs: List<MediaOutput> = if (image) {
+                            withContext(getBackgroundDispatcher()) { generator.generateImages(service, prompt, count) }
                         } else {
                             listOf(generator.generateVideo(service, prompt) { status = it })
                         }
                         val stamp = Clock.System.now().toEpochMilliseconds()
-                        val ext = if (service.kind == MediaKind.IMAGE) "png" else "mp4"
-                        val paths = outputs.mapIndexedNotNull { index, output ->
-                            saveMediaFile(folder, "$stamp-${output.baseName}-${index + 1}.$ext", output.bytes)
+                        val paths = withContext(getBackgroundDispatcher()) {
+                            outputs.mapNotNull { output ->
+                                val ext = output.extension() ?: return@mapNotNull null
+                                saveMediaFile(destination, "$stamp-${output.baseName}.$ext", output.bytes)
+                            }
                         }
                         savedPaths = paths
-                        status = if (paths.isEmpty()) "生成完成，但写入文件夹失败：$folder" else "已保存 ${paths.size} 个文件"
-                        if (service.kind == MediaKind.IMAGE) {
-                            preview = outputs.firstOrNull()?.bytes?.let { decodeToImageBitmap(it) }
+                        val expected = if (image) count else 1
+                        status = if (paths.size == expected) {
+                            "已保存 ${paths.size} 个文件"
+                        } else {
+                            "已保存 ${paths.size}/$expected 个文件。请检查 $destination 和服务商记录，避免重复扣费。"
                         }
+                        if (image) {
+                            preview = withContext(getBackgroundDispatcher()) { decodeToImageBitmap(outputs.first().bytes) }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        status = ""
+                        status = if (submitted) "请先核对服务商记录，避免重复提交。" else "未提交生成"
                         error = e.message ?: "生成失败"
                     } finally {
                         busy = false
@@ -275,7 +310,7 @@ private fun MediaServiceEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (draft.name.isBlank()) "添加媒体服务" else "编辑媒体服务") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = kind == MediaKind.IMAGE, onClick = { kind = MediaKind.IMAGE })
                     Text("图片", Modifier.padding(end = 12.dp))
@@ -294,7 +329,7 @@ private fun MediaServiceEditorDialog(
                     onValueChange = { baseUrl = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("服务地址（含 /v1）") },
+                    label = { Text("HTTPS 服务地址（含 /v1）") },
                     placeholder = { Text("https://api.example.com/v1") },
                 )
                 KaiOutlinedTextField(
@@ -302,6 +337,8 @@ private fun MediaServiceEditorDialog(
                     onValueChange = { apiKey = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     label = { Text("密钥") },
                 )
                 KaiOutlinedTextField(
@@ -343,7 +380,8 @@ private fun MediaServiceEditorDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = baseUrl.isNotBlank() && model.isNotBlank(),
+                enabled = validMediaUrl(baseUrl) && model.isNotBlank() && apiKey.isNotBlank() &&
+                    (kind == MediaKind.IMAGE || (duration.toIntOrNull() ?: 0) > 0),
                 onClick = {
                     onSave(
                         draft.copy(
@@ -379,7 +417,7 @@ private fun MediaGenerateDialog(
         onDismissRequest = onDismiss,
         title = { Text("生成") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 services.forEach { service ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = selected.id == service.id, onClick = { selected = service })
@@ -405,7 +443,7 @@ private fun MediaGenerateDialog(
                         onValueChange = { count = it.filter { ch -> ch.isDigit() } },
                         modifier = Modifier.width(120.dp),
                         singleLine = true,
-                        label = { Text("张数") },
+                        label = { Text("张数（1–8）") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                 }
@@ -417,10 +455,17 @@ private fun MediaGenerateDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = prompt.isNotBlank(),
+                enabled = prompt.isNotBlank() && validMediaUrl(selected.baseUrl) && selected.apiKey.isNotBlank() &&
+                    (selected.kind == MediaKind.VIDEO || (count.toIntOrNull() ?: 0) in 1..8),
                 onClick = { onGenerate(selected, prompt.trim(), count.toIntOrNull() ?: 1) },
             ) { Text("开始") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
+}
+
+private fun validMediaUrl(value: String): Boolean {
+    val url = value.trim()
+    return url.startsWith("https://", ignoreCase = true) && url.drop(8).substringBefore('/').isNotBlank() &&
+        url.none { it.isWhitespace() || it == '?' || it == '#' || it == '@' }
 }

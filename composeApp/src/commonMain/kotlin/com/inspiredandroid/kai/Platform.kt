@@ -81,6 +81,8 @@ expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
 expect fun decodeToImageBitmap(bytes: ByteArray): ImageBitmap?
 
+expect fun canWriteMediaFolder(folder: String): Boolean
+
 /**
  * Writes [bytes] to `folder/fileName`, creating the directory when missing.
  * Returns the absolute path on success, or null where the platform can't write there.

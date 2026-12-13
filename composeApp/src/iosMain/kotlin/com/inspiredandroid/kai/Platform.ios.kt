@@ -206,4 +206,6 @@ actual fun sendHeartbeatNotification(title: String, body: String) {
 }
 
 /** iOS build keeps media generation read-only for now; saving into a device folder is Android-only. */
+actual fun canWriteMediaFolder(folder: String): Boolean = false
+
 actual fun saveMediaFile(folder: String, fileName: String, bytes: ByteArray): String? = null

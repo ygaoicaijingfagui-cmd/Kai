@@ -12,6 +12,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.util.decodeBase64Bytes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -22,7 +23,19 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /** One produced file: bytes plus the base name the caller saves it under. */
-data class MediaOutput(val baseName: String, val bytes: ByteArray)
+data class MediaOutput(val baseName: String, val bytes: ByteArray) {
+    fun extension(): String? {
+        fun matches(offset: Int, vararg magic: Int) = bytes.size >= offset + magic.size &&
+            magic.indices.all { (bytes[offset + it].toInt() and 255) == magic[it] }
+        return when {
+            matches(0, 137, 80, 78, 71, 13, 10, 26, 10) -> "png"
+            matches(0, 255, 216, 255) -> "jpg"
+            matches(0, 82, 73, 70, 70) && matches(8, 87, 69, 66, 80) -> "webp"
+            matches(4, 102, 116, 121, 112) -> "mp4"
+            else -> null
+        }
+    }
+}
 
 class MediaGenerationException(message: String) : Exception(message)
 
@@ -41,10 +54,11 @@ class MediaGenerator(private val client: HttpClient) {
         prompt: String,
         count: Int,
     ): List<MediaOutput> {
+        require(count in 1..8) { "图片张数应为 1 至 8" }
         val body = buildJsonObject {
             put("model", config.model)
             put("prompt", prompt)
-            put("n", count.coerceIn(1, 8))
+            put("n", count)
             if (config.size.isNotBlank()) put("size", config.size.trim())
         }
         val response = client.post(endpoint(config, "/images/generations")) {
@@ -64,14 +78,11 @@ class MediaGenerator(private val client: HttpClient) {
         items.forEachIndexed { index, item ->
             val base64 = item.string("b64_json")
             val url = item.string("url")
-            val bytes = when {
-                base64 != null -> base64.decodeBase64Bytes()
-                url != null -> fetchBytes(url)
-                else -> null
-            }
-            if (bytes != null && bytes.isNotEmpty()) {
-                outputs += MediaOutput("${safe(config.model)}-${index + 1}", bytes)
-            }
+            val bytes = base64?.let { runCatching { it.decodeBase64Bytes() }.getOrNull() }
+                ?: url?.let { fetchBytes(it) }
+                ?: return@forEachIndexed
+            val output = MediaOutput("${safe(config.model)}-${index + 1}", bytes)
+            if (output.extension() in listOf("png", "jpg", "webp")) outputs += output
         }
         if (outputs.isEmpty()) throw MediaGenerationException("返回内容无法解析为图片")
         return outputs
@@ -106,7 +117,10 @@ class MediaGenerator(private val client: HttpClient) {
             attempt++
             val poll = client.get(endpoint(config, "/videos/$taskId")) { bearerAuth(config.apiKey.trim()) }
             val pollText = poll.bodyAsText()
-            if (!poll.status.isSuccess()) continue
+            if (!poll.status.isSuccess()) {
+                if (poll.status.value == 429 || poll.status.value >= 500) continue
+                throw MediaGenerationException("任务 $taskId 查询失败 HTTP ${poll.status.value}，请查服务商记录")
+            }
             val state = runCatching { parseOrThrow(pollText).string("status") }.getOrNull()?.lowercase()
             when (state) {
                 "completed", "succeeded", "done", "success" -> {
@@ -119,7 +133,9 @@ class MediaGenerator(private val client: HttpClient) {
                     }
                     val bytes = content.readRawBytes()
                     if (bytes.isEmpty()) throw MediaGenerationException("下载到的视频为空")
-                    return MediaOutput(safe(config.model), bytes)
+                    val output = MediaOutput(safe(config.model), bytes)
+                    if (output.extension() != "mp4") throw MediaGenerationException("任务 $taskId 未下载到 MP4，请查服务商记录")
+                    return output
                 }
 
                 "failed", "error", "cancelled", "canceled" ->
@@ -131,10 +147,14 @@ class MediaGenerator(private val client: HttpClient) {
         throw MediaGenerationException("等待超时，任务 $taskId 可能仍在运行，可稍后到控制台查看")
     }
 
-    private suspend fun fetchBytes(url: String): ByteArray? = runCatching {
+    private suspend fun fetchBytes(url: String): ByteArray? = try {
         val response = client.get(url)
         if (response.status.isSuccess()) response.readRawBytes() else null
-    }.getOrNull()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
 
     private fun endpoint(config: MediaServiceConfig, path: String): String =
         config.baseUrl.trim().trimEnd('/') + path
@@ -152,7 +172,7 @@ class MediaGenerator(private val client: HttpClient) {
     }
 
     private fun safe(name: String): String =
-        name.map { if (it.isLetterOrDigit() || it == '-' || it == '_' || it == '.') it else '_' }.joinToString("")
+        name.take(48).map { if (it.isLetterOrDigit() || it == '-' || it == '_' || it == '.') it else '_' }.joinToString("")
 }
 
 private fun JsonObject.string(key: String): String? =

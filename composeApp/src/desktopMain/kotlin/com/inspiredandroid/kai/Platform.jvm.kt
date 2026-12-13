@@ -232,11 +232,10 @@ actual fun sendHeartbeatNotification(title: String, body: String) {
     }
 }
 
+actual fun canWriteMediaFolder(folder: String): Boolean = checkMediaDirectory(folder)
+
 actual fun saveMediaFile(folder: String, fileName: String, bytes: ByteArray): String? = try {
-    val dir = java.io.File(folder)
-    if (!dir.exists()) dir.mkdirs()
-    val target = java.io.File(dir, fileName)
-    target.writeBytes(bytes)
+    val target = writeMediaOutput(folder, fileName, bytes)
     target.absolutePath
 } catch (_: Exception) {
     null
