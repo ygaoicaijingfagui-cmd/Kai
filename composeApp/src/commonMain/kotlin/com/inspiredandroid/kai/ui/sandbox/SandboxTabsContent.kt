@@ -154,7 +154,7 @@ internal fun SandboxTabsContent(
 }
 
 @Composable
-private fun SessionChipRow(viewModel: SandboxSessionViewModel) {
+internal fun SessionChipRow(viewModel: SandboxSessionViewModel) {
     val tabs = viewModel.visibleSessions.collectAsStateWithLifecycle().value
     val selectedId = viewModel.selectedSessionId.collectAsStateWithLifecycle().value
     if (tabs.size <= 1) return // Nothing to switch between — keep the UI quiet.

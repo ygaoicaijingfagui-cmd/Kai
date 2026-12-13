@@ -510,7 +510,11 @@ private fun ChatModeScreen(
     previewSandboxLines: ImmutableList<TerminalLine> = persistentListOf(),
 ) {
     var showHistorySheet by remember { mutableStateOf(false) }
-    var isSandboxOpen by rememberSaveable { mutableStateOf(initialSandboxOpen) }
+    var pane by rememberSaveable { mutableStateOf(if (initialSandboxOpen) TerminalPane.Full else TerminalPane.Closed) }
+    val isSandboxOpen = pane != TerminalPane.Closed
+    fun revealChat() {
+        if (pane == TerminalPane.Full) pane = TerminalPane.Split
+    }
     // Hoisted here so the draft survives toggling the sandbox/terminal view, which
     // removes QuestionInput from composition and would otherwise drop the text.
     var questionInputText by remember(uiState.actions, uiState.currentConversationId) {
@@ -525,7 +529,7 @@ private fun ChatModeScreen(
             text = prefill,
             selection = TextRange(prefill.length),
         )
-        if (isSandboxOpen) isSandboxOpen = false
+        revealChat()
         uiState.actions.consumeComposerPrefill()
     }
 
@@ -537,7 +541,7 @@ private fun ChatModeScreen(
     var lastConversationId by remember { mutableStateOf(uiState.currentConversationId) }
     LaunchedEffect(uiState.currentConversationId) {
         if (lastConversationId != uiState.currentConversationId) {
-            if (isSandboxOpen) isSandboxOpen = false
+            revealChat()
             lastConversationId = uiState.currentConversationId
         }
     }
@@ -573,7 +577,7 @@ private fun ChatModeScreen(
                 isSandboxAvailable = isSandboxAvailable,
                 isSandboxOpen = isSandboxOpen,
                 isShellExecuting = isShellExecuting,
-                onToggleSandbox = { isSandboxOpen = !isSandboxOpen },
+                onToggleSandbox = { pane = if (isSandboxOpen) TerminalPane.Closed else TerminalPane.Split },
                 onShowHistory = {
                     keyboardController?.hide()
                     showHistorySheet = true
@@ -586,7 +590,7 @@ private fun ChatModeScreen(
                 onTap = {
                     uiState.heartbeatConversationId?.let { uiState.actions.loadConversation(it) }
                     uiState.actions.clearUnreadHeartbeat()
-                    isSandboxOpen = false
+                    revealChat()
                 },
                 onDismiss = {
                     uiState.actions.clearUnreadHeartbeat()
@@ -610,22 +614,22 @@ private fun ChatModeScreen(
                 )
             }
 
-            if (isSandboxOpen) {
-                val isPreview = LocalInspectionMode.current
-                val sandboxViewModel = if (!isPreview) koinViewModel<SandboxViewModel>() else null
-                val liveState = sandboxViewModel?.state?.collectAsStateWithLifecycle()?.value
-                val sandboxState = liveState ?: previewSandboxState ?: SandboxUiState()
-                SandboxTabsContent(
-                    sandboxState = sandboxState,
-                    onSetupSandbox = sandboxViewModel?.let { { it.onSetupSandbox() } } ?: {},
-                    onCancelSandbox = sandboxViewModel?.let { { it.onCancelSandbox() } } ?: {},
-                    previewLines = previewSandboxLines,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                )
-            } else {
+            val sandboxViewModel = if (isSandboxOpen && !LocalInspectionMode.current) koinViewModel<SandboxViewModel>() else null
+            val sandboxState = sandboxViewModel?.state?.collectAsStateWithLifecycle()?.value ?: previewSandboxState ?: SandboxUiState()
+            TerminalWorkspace(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                pane = if (isSandboxOpen && !sandboxState.sandboxReady) TerminalPane.Full else pane,
+                onPane = { pane = it },
+                standalone = {
+                    SandboxTabsContent(
+                        sandboxState = sandboxState,
+                        onSetupSandbox = { sandboxViewModel?.onSetupSandbox() },
+                        onCancelSandbox = { sandboxViewModel?.onCancelSandbox() },
+                        previewLines = previewSandboxLines,
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                    )
+                },
+            ) {
                 if (uiState.isLoading) {
                     TaskStrip(uiState.history)
                 } else if (uiState.history.lastOrNull()?.repeatPaused == true) {
@@ -988,9 +992,7 @@ private fun ChatModeScreen(
                         }
                     }
                 }
-            }
 
-            if (!isSandboxOpen) {
                 val needsSandbox = isSandboxAvailable && uiState.files.any {
                     it.extension.lowercase() in sandboxAttachmentExtensions &&
                         !(PreviewHooks.extract != null && it.extension.lowercase() in PreviewHooks.formats)
@@ -1018,7 +1020,7 @@ private fun ChatModeScreen(
                             ConversationBudget(uiState.history, uiState.availableServices.firstOrNull()?.modelId.orEmpty())
                         }
                     },
-                    onAttachmentSetup = if (setupNeeded) ({ isSandboxOpen = true }) else null,
+                    onAttachmentSetup = if (setupNeeded) ({ pane = TerminalPane.Full }) else null,
                     files = uiState.files,
                     addFile = uiState.actions.addFile,
                     removeFile = uiState.actions.removeFile,
@@ -1049,7 +1051,7 @@ private fun ChatModeScreen(
             pendingConversationDeletion = uiState.pendingConversationDeletion,
             actions = uiState.actions,
             onDismiss = { showHistorySheet = false },
-            onConversationSelected = { isSandboxOpen = false },
+            onConversationSelected = { revealChat() },
         )
     }
 }

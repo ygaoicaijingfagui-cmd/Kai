@@ -130,6 +130,7 @@ fun TerminalContent(
     darkBackground: Boolean = false,
     initialLines: ImmutableList<TerminalLine> = persistentListOf(),
     sessionViewModel: SandboxSessionViewModel? = null,
+    autoFocus: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -216,7 +217,7 @@ fun TerminalContent(
     }
 
     LaunchedEffect(Unit) {
-        if (sandboxController != null) {
+        if (autoFocus && sandboxController != null) {
             focusRequester.requestFocus()
         }
     }
