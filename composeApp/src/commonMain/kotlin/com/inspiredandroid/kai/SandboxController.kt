@@ -121,7 +121,7 @@ object SandboxSessions {
 
 interface SandboxController : FileBrowserSource {
     val supportsCodexFlash: Boolean get() = false
-    suspend fun runCodexFlash(prompt: String): String = error("Codex unavailable")
+    suspend fun runCodexFlash(pty: FlashTerminal): String = error("Codex unavailable")
 
     val status: StateFlow<SandboxStatus>
 
@@ -207,3 +207,12 @@ class NoOpSandboxController : SandboxController {
 }
 
 expect fun createSandboxController(): SandboxController
+
+class FlashTerminal {
+    val screen = kotlinx.coroutines.flow.MutableStateFlow(com.inspiredandroid.kai.build.BuildTerminalSession(
+        id = "flash", project = "kai-src", agentId = "codex", number = 1,
+    ))
+    val size = kotlinx.coroutines.flow.MutableStateFlow(80 to 24)
+    val input = kotlinx.coroutines.channels.Channel<String>(256)
+    fun send(text: String) { input.trySend(text) }
+}

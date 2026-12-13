@@ -1,6 +1,7 @@
 @file:OptIn(ExperimentalMaterial3Api::class)
 
 package com.inspiredandroid.kai.ui.settings
+import com.inspiredandroid.kai.FlashTerminal
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -246,6 +247,12 @@ fun TerminalContent(
         }
     }
 
+    var flash by remember(sandboxController) { mutableStateOf<FlashTerminal?>(null) }
+    val activeFlash = flash
+    if (activeFlash != null && sandboxController != null) {
+        FlashPane(sandboxController, activeFlash, modifier.imePadding()) { flash = null }
+        return
+    }
     Column(
         modifier = modifier
             .then(if (showHeader) Modifier.background(colors.bg) else Modifier)
@@ -426,7 +433,7 @@ fun TerminalContent(
                 singleLine = true,
             )
             if (sandboxController?.supportsCodexFlash == true) {
-                CodexFlashButton(sandboxController, colors.prompt)
+                androidx.compose.material3.TextButton(onClick = { flash = FlashTerminal() }, enabled = !isRunning) { Text("Codex", color = colors.prompt) }
             }
             IconButton(
                 onClick = {

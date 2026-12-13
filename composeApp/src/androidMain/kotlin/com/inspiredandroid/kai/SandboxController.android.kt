@@ -34,9 +34,9 @@ actual fun createSandboxController(): SandboxController = AndroidSandboxControll
 
 class AndroidSandboxController : SandboxController {
     override val supportsCodexFlash = true
-    override suspend fun runCodexFlash(prompt: String): String {
+    override suspend fun runCodexFlash(pty: FlashTerminal): String {
         val repository: com.inspiredandroid.kai.data.DataRepository by inject(com.inspiredandroid.kai.data.DataRepository::class.java)
-        return sandboxManager.runFlashTask(repository, prompt)
+        return sandboxManager.runFlashTask(repository, pty)
     }
 
     private val sandboxManager: LinuxSandboxManager by inject(LinuxSandboxManager::class.java)

@@ -3,8 +3,12 @@ package com.inspiredandroid.kai.sandbox
 import com.inspiredandroid.kai.data.DataRepository
 import com.inspiredandroid.kai.data.Service
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collect
 import kotlinx.serialization.json.*
-import java.io.InputStream
+import com.inspiredandroid.kai.FlashTerminal
+import com.inspiredandroid.kai.build.runtime.BuildProotExecutor
+import com.inspiredandroid.kai.build.terminal.TerminalScreen
+import java.io.File
 import java.net.*
 import java.util.UUID
 import javax.net.ssl.HttpsURLConnection
@@ -12,9 +16,8 @@ import javax.net.ssl.HttpsURLConnection
 private const val MODEL = "deepseek-flash"
 private const val ENDPOINT = "https://api.deepseek.com/responses"
 
-internal suspend fun LinuxSandboxManager.runFlashTask(repo: DataRepository, prompt: String): String = withContext(Dispatchers.IO) {
+internal suspend fun LinuxSandboxManager.runFlashTask(repo: DataRepository, pty: FlashTerminal): String = withContext(Dispatchers.IO) {
     if (state.value != SandboxState.Ready) return@withContext "请先启动 Linux 沙盒。"
-    require(prompt.isNotBlank() && prompt.length <= 4000)
     val account = repo.getConfiguredServiceInstances().filter { it.serviceId == Service.DeepSeek.id }.singleOrNull()
         ?: return@withContext "需要唯一一个 DeepSeek 官方服务实例，未发送请求。"
     val url = repo.getInstanceBaseUrl(account.instanceId, Service.DeepSeek).trimEnd('/')
@@ -23,45 +26,72 @@ internal suspend fun LinuxSandboxManager.runFlashTask(repo: DataRepository, prom
     if (key.isBlank()) return@withContext "请在凯伊服务设置中填写新的 DeepSeek 密钥。"
     withTimeoutOrNull(300_000L) {
         FlashRelay(key, tmpPath).use { relay ->
-            val process = createLauncher().start(relay.command(), "/root/kai-src", mapOf("KAI_TASK" to relay.ticket))
+            val id = UUID.randomUUID().toString()
+            val sizeFile = File(tmpPath, "kai-size-$id")
+            val pidFile = File(tmpPath, "kai-pid-$id")
+            val (cols, rows) = pty.size.value
+            val screen = TerminalScreen(cols, rows)
+            val repaint = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+            val executor = BuildProotExecutor(createLauncher(), tmpPath, cols, rows,
+                "/tmp/${sizeFile.name}", pidFile.name, mapOf("KAI_TASK" to relay.ticket))
+            val replies = kotlinx.coroutines.channels.Channel<String>(64)
+            var tail = ""
+            val handle = executor.executeStreaming(relay.command(), "/root/kai-src") { bytes, n ->
+                synchronized(screen) {
+                    val data = tail + bytes.decodeToString(0, n)
+                    // Crossterm probes the cursor before drawing the prompt.
+                    val parts = data.split("\u001b[6n")
+                    parts.forEachIndexed { i, text ->
+                        if (i < parts.lastIndex) {
+                            screen.writeText(text)
+                            replies.trySend("\u001b[${screen.cursorRow + 1};${screen.cursorCol + 1}R")
+                        } else {
+                            val prefix = (3 downTo 1).firstOrNull { text.endsWith("\u001b[6n".take(it)) } ?: 0
+                            tail = text.takeLast(prefix)
+                            screen.writeText(text.dropLast(prefix))
+                        }
+                    }
+                }
+                repaint.trySend(Unit)
+            }
             try {
                 coroutineScope {
-                    val proxy = launch { relay.serve() }
-                    val output = async { process.inputStream.drainText() }
-                    val errors = launch { process.errorStream.drainText() }
+                    val jobs = listOf(
+                        launch { relay.serve() },
+                        launch { for (text in replies) handle.writeText(text) },
+                        launch { for (text in pty.input) handle.writeText(text) },
+                        launch {
+                            pty.size.collect { (w, h) ->
+                                synchronized(screen) { screen.resize(w, h) }
+                                sizeFile.writeText("$h $w\n")
+                                repaint.trySend(Unit)
+                            }
+                        },
+                        launch {
+                            for (tick in repaint) {
+                                pty.screen.value = pty.screen.value.copy(terminal = synchronized(screen) { screen.snapshot() }, busy = true)
+                                delay(25)
+                            }
+                        },
+                    )
                     try {
-                        process.outputStream.use { it.write(prompt.toByteArray()) }
-                        val code = runInterruptible { process.waitFor() }
-                        if (code == 0) output.await().replace(key, "[已隐藏]").ifBlank { "任务结束，无文本输出。" }
-                        else relay.failure ?: "Codex 退出 ($code)，请检查 /root/kai-src、Codex 和 Flash 模型目录。"
+                        val waiter = java.util.concurrent.CompletableFuture.supplyAsync { handle.awaitExit() }
+                        while (!waiter.isDone) delay(100)
+                        val exit = waiter.get()
+                        relay.failure ?: if (exit == 0) "" else "Codex 退出 ($exit)，请检查安装和 Flash 配置。"
                     } finally {
-                        proxy.cancel()
+                        jobs.forEach { it.cancel() }
                         relay.shutdown()
-                        if (process.isAlive) process.destroyForcibly()
-                        errors.cancel()
-                        process.inputStream.close()
-                        process.errorStream.close()
                     }
                 }
             } finally {
-                if (process.isAlive) process.destroyForcibly()
+                handle.cancel()
+                sizeFile.delete()
+                pidFile.delete()
+                pty.screen.value = pty.screen.value.copy(terminal = synchronized(screen) { screen.snapshot() }, busy = false)
             }
         }
-    } ?: "任务已超时，授权已结束。"
-}
-
-private fun InputStream.drainText(): String {
-    val text = StringBuilder()
-    val buffer = CharArray(4096)
-    bufferedReader().use { reader ->
-        while (true) {
-            val n = reader.read(buffer)
-            if (n < 0) break
-            text.append(buffer, 0, n)
-            if (text.length > 64000) text.delete(0, text.length - 64000)
-        }
-    }
-    return text.toString()
+    } ?: "会话已超时，授权已结束。"
 }
 
 internal class FlashRelay(private val key: String, private val tmp: String) : java.io.Closeable {
@@ -78,9 +108,9 @@ internal class FlashRelay(private val key: String, private val tmp: String) : ja
         cd /root/kai-src
         export CODEX_HOME=/tmp/$home
         mkdir -m 700 "${'$'}CODEX_HOME"
-        exec /usr/local/bin/codex exec --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check -s read-only -m $MODEL \
+        exec /usr/local/bin/codex -a never -s read-only -m $MODEL \
           -c 'model_provider="kaiflash"' -c 'model_catalog_json="/root/.codex/flash-only.json"' -c 'web_search="disabled"' \
-          -c 'model_providers.kaiflash={name="Kai Flash",base_url="http://127.0.0.1:${server.localPort}",wire_api="responses",env_key="KAI_TASK",request_max_retries=0,stream_max_retries=0}' -
+          -c 'model_providers.kaiflash={name="Kai Flash",base_url="http://127.0.0.1:${server.localPort}",wire_api="responses",env_key="KAI_TASK",request_max_retries=0,stream_max_retries=0}'
     """.trimIndent()
 
     override fun close() {

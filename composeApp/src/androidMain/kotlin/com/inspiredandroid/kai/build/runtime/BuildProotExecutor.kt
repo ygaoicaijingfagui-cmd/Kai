@@ -28,6 +28,7 @@ class BuildProotExecutor(
     private val winsizePath: String = "/tmp/kai-winsize",
     /** File name (inside the bind-mounted tmp dir) the PTY bridge records its pid in. */
     private val pidFileName: String = "kai-pid",
+    private val sessionEnv: Map<String, String> = emptyMap(),
 ) {
 
     fun execute(
@@ -57,6 +58,7 @@ class BuildProotExecutor(
             command = wrapWithPty(command),
             workingDir = workingDir,
             guestPidFile = pidFile,
+            extraEnv = sessionEnv,
         ) { process, cancelled ->
             listOf(
                 CompletableFuture.runAsync { streamBytes(process.inputStream, cancelled, onOutput) },

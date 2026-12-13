@@ -1,69 +1,44 @@
 package com.inspiredandroid.kai.ui.settings
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import com.inspiredandroid.kai.FlashTerminal
 import com.inspiredandroid.kai.SandboxController
+import com.inspiredandroid.kai.build.terminal.TerminalKeyEncoder
+import com.inspiredandroid.kai.ui.build.BuildTerminalContent
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 
 @Composable
-internal fun CodexFlashButton(controller: SandboxController, tint: Color) {
-    var open by remember { mutableStateOf(false) }
-    TextButton(onClick = { open = true }) { Text("Codex", color = tint) }
-    if (!open) return
-    val scope = rememberCoroutineScope()
-    var prompt by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf("") }
-    var task by remember { mutableStateOf<Job?>(null) }
-    val close = { task?.cancel(); open = false }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Codex · DeepSeek Flash") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("只读模式 · /root/kai-src\n本次授权使用凯伊的 DeepSeek 官方账户。任务和读取的代码可能发送至 DeepSeek，按量计费。最多 8 次请求、5 分钟。停止不能撤销已发出的请求。")
-                OutlinedTextField(
-                    value = prompt,
-                    onValueChange = { if (it.length <= 4000) prompt = it },
-                    enabled = task == null,
-                    label = { Text("任务（请勿输入密钥）") },
-                    maxLines = 5,
-                )
-                if (task != null) Text("正在运行…")
-                if (result.isNotEmpty()) SelectionContainer { Text(result) }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = prompt.isNotBlank() && task == null, onClick = {
-                result = ""
-                task = scope.launch {
-                    try {
-                        result = controller.runCodexFlash(prompt)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        result = "执行失败，请检查沙盒、Codex 安装和网络。"
-                    } finally {
-                        task = null
-                    }
-                }
-            }) { Text("授权并运行一次") }
-        },
-        dismissButton = { TextButton(onClick = close) { Text(if (task == null) "关闭" else "停止") } },
-    )
+internal fun FlashPane(controller: SandboxController, pty: FlashTerminal, modifier: Modifier, close: () -> Unit) {
+    val session by pty.screen.collectAsState()
+    var status by remember(pty) { mutableStateOf("DeepSeek Flash · 只读 · 按量计费 · 8 请求 / 5 分钟") }
+    LaunchedEffect(pty) {
+        try {
+            val result = controller.runCodexFlash(pty)
+            if (result.isEmpty()) close() else status = result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            status = "启动失败，请检查 Debian、Codex 和项目目录。"
+        }
+    }
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth()) {
+            Text(status, Modifier.weight(1f), fontSize = 12.sp)
+            TextButton(onClick = close) { Text("退出") }
+        }
+        BuildTerminalContent(
+            session = session,
+            onSubmitLine = pty::send,
+            onKey = { key, mods -> pty.send(TerminalKeyEncoder.encode(key, mods, session.terminal.applicationCursorKeys)) },
+            onText = { text, mods -> pty.send(TerminalKeyEncoder.encodeText(text, mods)) },
+            onMouse = pty::send,
+            onResize = { cols, rows -> pty.size.value = cols.coerceIn(2, 400) to rows.coerceIn(2, 200) },
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        )
+    }
 }
