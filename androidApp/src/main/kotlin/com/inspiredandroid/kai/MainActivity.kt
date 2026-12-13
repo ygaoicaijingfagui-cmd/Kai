@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         FileKit.init(this)
         handleDeepLinkIntent(intent)
+        requestAllFilesAccess()
 
         val dynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val appSettings: AppSettings = get()
@@ -151,6 +152,31 @@ class MainActivity : ComponentActivity() {
             // ChatViewModel has already consumed it.
             intent.action = null
             intent.removeExtra(Intent.EXTRA_TEXT)
+        }
+    }
+
+    /**
+     * Kai: the sandbox and Kai Build mirror shared storage at /sdcard. Without
+     * MANAGE_EXTERNAL_STORAGE nothing outside the app's own folders is readable,
+     * so ask once (system settings page) whenever the grant is missing.
+     */
+    private fun requestAllFilesAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (android.os.Environment.isExternalStorageManager()) return
+        val appPage = Intent(
+            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            android.net.Uri.parse("package:$packageName"),
+        )
+        val launched = runCatching { startActivity(appPage) }.isSuccess ||
+            runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }.isSuccess
+        if (launched) {
+            android.widget.Toast.makeText(
+                this,
+                "开启「所有文件访问」后返回，终端即可读取 Download 等文件夹",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
         }
     }
 }
