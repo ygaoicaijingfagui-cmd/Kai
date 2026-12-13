@@ -110,7 +110,7 @@ class TerminalScreen(
             for (col in 0 until copyCols) {
                 val oi = row * columns + col
                 val ni = row * nc + col
-                newChars[ni] = chars[oi]
+                newChars[ni] = if (col == nc - 1 && isWide(chars[oi])) ' ' else chars[oi]
                 newFg[ni] = fg[oi]
                 newBg[ni] = bg[oi]
                 newBold[ni] = bold[oi]
@@ -247,6 +247,14 @@ class TerminalScreen(
         }
     }
 
+    // Common BMP East Asian wide and fullwidth characters occupy two columns.
+    private fun isWide(c: Char) = when (c.code) {
+        in 0x1100..0x115F, in 0x2E80..0x303E, in 0x3040..0xA4CF,
+        in 0xAC00..0xD7A3, in 0xF900..0xFAFF, in 0xFE10..0xFE19,
+        in 0xFE30..0xFE6F, in 0xFF01..0xFF60, in 0xFFE0..0xFFE6 -> true
+        else -> false
+    }
+
     internal fun putChar(ch: Char) {
         when (ch) {
             '\n' -> {
@@ -270,16 +278,22 @@ class TerminalScreen(
         }
         if (ch.code < 32 && ch != '\u001b') return
 
-        if (cursorCol >= columns) {
+        val width = if (isWide(ch)) 2 else 1
+        if (cursorCol + width > columns) {
             cursorCol = 0
             lineFeed()
         }
         val i = index(cursorCol, cursorRow)
-        chars[i] = ch
-        fg[i] = currentFg.toByte()
-        bg[i] = currentBg.toByte()
-        bold[i] = currentBold
-        cursorCol++
+        if (chars[i] == Char.MIN_VALUE || isWide(chars[i + width - 1])) {
+            clearRange(i, i + width)
+        }
+        for (pos in i until i + width) {
+            chars[pos] = if (pos == i) ch else Char.MIN_VALUE
+            fg[pos] = currentFg.toByte()
+            bg[pos] = currentBg.toByte()
+            bold[pos] = currentBold
+        }
+        cursorCol += width
     }
 
     internal fun lineFeed() {
@@ -411,6 +425,7 @@ class TerminalScreen(
         val rowEnd = rowStart + columns
         val from = rowStart + cursorCol
         val shiftEnd = (from + n).coerceAtMost(rowEnd)
+        clearRange(from, shiftEnd)
         var dest = from
         var src = shiftEnd
         while (src < rowEnd) {
@@ -453,8 +468,11 @@ class TerminalScreen(
     private fun index(col: Int, row: Int) = row * columns + col
 
     private fun clearRange(start: Int, end: Int) {
-        val s = start.coerceIn(0, chars.size)
-        val e = end.coerceIn(0, chars.size)
+        var s = start.coerceIn(0, chars.size)
+        var e = end.coerceIn(0, chars.size)
+        if (s >= e) return
+        if (s % columns != 0 && chars[s] == Char.MIN_VALUE) s--
+        if (e % columns != 0 && isWide(chars[e - 1])) e++
         for (i in s until e) {
             chars[i] = ' '
             fg[i] = 7

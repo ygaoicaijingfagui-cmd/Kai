@@ -7,6 +7,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class BuildTerminalTextTest {
+    @Test
+    fun positionedChinesePreservesOnlyExplicitSpaces() {
+        val screen = TerminalScreen(columns = 20, rows = 8)
+        screen.writeText("中\u001b[1;3H文 A，B")
+        assertEquals(9, screen.snapshot().cursorCol)
+        assertEquals("中文 A，B", buildTerminalText(screen.snapshot()).text.lineSequence().first().trimEnd())
+        screen.writeText("\u001b[1;2Hx")
+        assertTrue(buildTerminalText(screen.snapshot()).text.startsWith(" x文 A，B"))
+    }
+
 
     /** What the grid used to emit: one span, one character, no run merging. */
     private fun flattenPerCell(snap: TerminalSnapshot): String = buildString {

@@ -531,6 +531,8 @@ internal fun buildTerminalText(snapshot: TerminalSnapshot): AnnotatedString = bu
     for (row in 0 until snapshot.rows) {
         for (col in 0 until snapshot.columns) {
             val cell = snapshot.cellAt(col, row)
+            // A wide glyph already draws its second column. Never copy a padding space.
+            if (cell.char == Char.MIN_VALUE) continue
             val fg = cell.fg.coerceIn(0, 15)
             val bg = cell.bg.coerceIn(0, 15)
             // The cursor inverts its own cell, so it always breaks the run.
@@ -544,8 +546,7 @@ internal fun buildTerminalText(snapshot: TerminalSnapshot): AnnotatedString = bu
             runBg = bg
             runBold = cell.bold
             runCursor = isCursor
-            // Cells the shell never wrote hold NUL; they render as blanks.
-            run.append(if (cell.char == Char.MIN_VALUE) ' ' else cell.char)
+            run.append(cell.char)
         }
         flushRun()
         if (row < snapshot.rows - 1) append('\n')
