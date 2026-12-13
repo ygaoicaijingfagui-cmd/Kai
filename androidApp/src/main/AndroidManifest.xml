@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
    <uses-permission android:name="android.permission.INTERNET"/>
+   <!-- Kai: let the sandbox and Kai Build reach shared storage (/sdcard) so files
+        dropped in Download/ Documents can be copied in and build outputs copied out. -->
+   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
    <!-- Android 17+ blocks LAN traffic for apps targeting SDK 37+ without this runtime
         permission; required to reach self-hosted servers (Jan, Ollama, LM Studio, ...). -->
    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
@@ -15,6 +20,8 @@
     <application
         android:name="com.inspiredandroid.kai.KaiApplication"
         android:allowBackup="true"
+        android:requestLegacyExternalStorage="true"
+        android:preserveLegacyExternalStorage="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@drawable/ic_launcher"
