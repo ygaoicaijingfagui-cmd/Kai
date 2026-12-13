@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.inspiredandroid.kai.linux.LinuxDistro
 import com.inspiredandroid.kai.sandbox.LinuxSandboxManager
+import com.inspiredandroid.kai.sandbox.runFlashTask
 import com.inspiredandroid.kai.sandbox.SandboxState
 import com.inspiredandroid.kai.sandbox.SessionShell
 import com.inspiredandroid.kai.sandbox.importFileInto
@@ -32,6 +33,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 actual fun createSandboxController(): SandboxController = AndroidSandboxController()
 
 class AndroidSandboxController : SandboxController {
+    override val supportsCodexFlash = true
+    override suspend fun runCodexFlash(prompt: String): String {
+        val repository: com.inspiredandroid.kai.data.DataRepository by inject(com.inspiredandroid.kai.data.DataRepository::class.java)
+        return sandboxManager.runFlashTask(repository, prompt)
+    }
 
     private val sandboxManager: LinuxSandboxManager by inject(LinuxSandboxManager::class.java)
     private val context: Context by inject(Context::class.java)

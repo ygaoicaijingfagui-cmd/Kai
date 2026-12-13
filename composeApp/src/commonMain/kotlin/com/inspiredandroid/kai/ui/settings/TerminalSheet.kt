@@ -425,6 +425,9 @@ fun TerminalContent(
                 ),
                 singleLine = true,
             )
+            if (sandboxController?.supportsCodexFlash == true) {
+                CodexFlashButton(sandboxController, colors.prompt)
+            }
             IconButton(
                 onClick = {
                     when {

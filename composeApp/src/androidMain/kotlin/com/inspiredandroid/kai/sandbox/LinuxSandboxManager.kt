@@ -267,7 +267,7 @@ class LinuxSandboxManager(
     /** proot for the installed rootfs, with the binds and flags its distro needs. */
     fun createProotExecutor(): ProotExecutor = ProotExecutor(createLauncher())
 
-    private fun createLauncher(): ProotLauncher {
+    internal fun createLauncher(): ProotLauncher {
         val current = marker ?: legacyMarker()
         val spec = DistroSpec.of(current.distro)
         paths.copyLibtalloc()

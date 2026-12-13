@@ -120,6 +120,9 @@ object SandboxSessions {
 }
 
 interface SandboxController : FileBrowserSource {
+    val supportsCodexFlash: Boolean get() = false
+    suspend fun runCodexFlash(prompt: String): String = error("Codex unavailable")
+
     val status: StateFlow<SandboxStatus>
 
     /** Active shell-session ids (in-memory only, not persisted). */
