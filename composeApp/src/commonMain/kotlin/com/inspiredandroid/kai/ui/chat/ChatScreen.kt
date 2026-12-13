@@ -1015,12 +1015,22 @@ private fun ChatModeScreen(
                 val retryKey = "${uiState.currentConversationId}:${pendingMessage?.id}"
                 if (!uiState.isLoading && pendingMessage?.role == History.Role.USER && uiState.error == null && retryKey !in dismissedRetries) {
                     var confirm by remember(retryKey) { mutableStateOf(false) }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.TextButton(onClick = { confirm = true }, modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.TextButton(
+                            onClick = { confirm = true },
+                            modifier = Modifier.weight(1f, fill = false),
+                        ) {
                             Text("未收到完整回复 · 重新请求")
                         }
-                        IconButton(onClick = { dismissedRetries = ArrayList(dismissedRetries).apply { add(retryKey) } }) {
-                            Icon(Icons.Default.Close, contentDescription = "关闭本条重试提示")
+                        androidx.compose.material3.FilledTonalButton(
+                            onClick = { dismissedRetries = ArrayList(dismissedRetries).apply { add(retryKey) } },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+                        ) {
+                            Text("× 关闭")
                         }
                     }
                     if (confirm) androidx.compose.material3.AlertDialog(
