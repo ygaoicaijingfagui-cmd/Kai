@@ -33,8 +33,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.text.KeyboardOptions
-import com.inspiredandroid.kai.KaiOutlinedTextField
+import com.inspiredandroid.kai.ui.KaiOutlinedTextField
 import com.inspiredandroid.kai.createSecureSettings
 import com.inspiredandroid.kai.data.MediaKind
 import com.inspiredandroid.kai.data.MediaServiceConfig
@@ -47,7 +46,7 @@ import com.inspiredandroid.kai.saveMediaFile
 import com.inspiredandroid.kai.ui.kaiAdaptiveCardBorder
 import com.inspiredandroid.kai.ui.kaiAdaptiveCardColors
 import kotlinx.coroutines.launch
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlin.random.Random
 
 /**
