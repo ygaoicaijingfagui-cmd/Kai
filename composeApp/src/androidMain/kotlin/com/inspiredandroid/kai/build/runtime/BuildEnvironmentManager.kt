@@ -982,14 +982,7 @@ class BuildEnvironmentManager(
                 // /root itself stays on the rootfs so agent binaries under the
                 // vendor install dirs are executable — external storage is often
                 // mounted noexec.
-                binds = buildList {
-                    add(paths.projectsDir.absolutePath to "/root/projects")
-                    // Shared storage so Codex/build can read and write /sdcard.
-                    runCatching { android.os.Environment.getExternalStorageDirectory()?.absolutePath }
-                        .getOrNull()
-                        ?.takeIf { java.io.File(it).isDirectory }
-                        ?.let { add(it to "/sdcard") }
-                },
+                binds = listOf(paths.projectsDir.absolutePath to "/root/projects"),
                 extraArgs = DebianSpec.prootArgs,
                 env = DebianSpec.env + agentEnv(columns, rows, openUrlPath),
             ),

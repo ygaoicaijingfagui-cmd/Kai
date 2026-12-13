@@ -264,12 +264,6 @@ class LinuxSandboxManager(
         checkExistingInstallation()
     }
 
-
-    /** Host root of shared storage, bound into the guest as `/sdcard`. */
-    private fun sharedStorageDir(): String? = runCatching {
-        android.os.Environment.getExternalStorageDirectory()?.absolutePath
-    }.getOrNull()?.takeIf { java.io.File(it).isDirectory }
-
     /** proot for the installed rootfs, with the binds and flags its distro needs. */
     fun createProotExecutor(): ProotExecutor = ProotExecutor(createLauncher())
 
@@ -290,9 +284,6 @@ class LinuxSandboxManager(
                 paths.ensureMountPoints()
                 add(paths.projectsDir.absolutePath to "/root/projects")
             }
-            // Shared storage, so files the user drops in Download/ can be copied
-            // into the sandbox and build output can be copied back out.
-            sharedStorageDir()?.let { add(it to "/sdcard") }
         }
         return ProotLauncher(
             prootPath = paths.prootPath,
