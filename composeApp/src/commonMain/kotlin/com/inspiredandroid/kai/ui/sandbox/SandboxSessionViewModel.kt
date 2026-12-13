@@ -1,6 +1,9 @@
 package com.inspiredandroid.kai.ui.sandbox
 
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.mutableStateOf
+import com.inspiredandroid.kai.FlashTerminal
+import kotlinx.coroutines.Job
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.inspiredandroid.kai.CommandHandle
@@ -34,6 +37,9 @@ class SandboxSessionViewModel(
      * runs through the chat tool show up here too.
      */
     private class SessionState {
+        val flash = mutableStateOf<FlashTerminal?>(null)
+        val flashStatus = mutableStateOf("")
+        var flashJob: Job? = null
         var inputText: String = ""
         var isRunning: Boolean = false
         var activeHandle: CommandHandle? = null
@@ -103,6 +109,39 @@ class SandboxSessionViewModel(
     }
 
     private fun sessionState(id: String): SessionState = statesMap.getOrPut(id) { SessionState() }
+
+    // The view only attaches to the PTY. Hiding the pane must not cancel it.
+    internal fun flashFor(id: String) = sessionState(id).flash.value
+    internal fun flashStatusFor(id: String) = sessionState(id).flashStatus.value
+
+    internal fun startFlash(id: String) {
+        val state = sessionState(id)
+        if (state.isRunning || state.flash.value != null) return
+        val pty = FlashTerminal()
+        state.flashStatus.value = "DeepSeek Flash · 只读 · 收起后仍按量计费"
+        state.flash.value = pty
+        state.flashJob = viewModelScope.launch {
+            val result = try {
+                sandboxController.runCodexFlash(pty)
+            } catch (e: CancellationException) {
+                if (state.flash.value === pty) state.flash.value = null
+                throw e
+            } catch (_: Exception) {
+                "启动失败，请检查 Debian、Codex 和项目目录。"
+            }
+            if (state.flash.value === pty) {
+                if (result.isEmpty()) state.flash.value = null else state.flashStatus.value = result
+            }
+        }
+    }
+
+    internal fun stopFlash(id: String, pty: FlashTerminal) {
+        val state = sessionState(id)
+        if (state.flash.value !== pty) return
+        state.flash.value = null
+        state.flashJob?.cancel()
+        state.flashJob = null
+    }
 
     internal fun selectTab(tab: SandboxSubTab) {
         selectedTabState.value = tab

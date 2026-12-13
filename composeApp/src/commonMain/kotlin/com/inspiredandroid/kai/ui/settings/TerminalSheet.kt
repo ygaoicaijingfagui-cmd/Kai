@@ -1,7 +1,6 @@
 @file:OptIn(ExperimentalMaterial3Api::class)
 
 package com.inspiredandroid.kai.ui.settings
-import com.inspiredandroid.kai.FlashTerminal
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -247,10 +246,13 @@ fun TerminalContent(
         }
     }
 
-    var flash by remember(sandboxController) { mutableStateOf<FlashTerminal?>(null) }
-    val activeFlash = flash
-    if (activeFlash != null && sandboxController != null) {
-        FlashPane(sandboxController, activeFlash, modifier.imePadding()) { flash = null }
+    val activeFlash = selectedSessionId?.let { sessionViewModel?.flashFor(it) }
+    if (activeFlash != null && sessionViewModel != null && selectedSessionId != null) {
+        androidx.compose.runtime.key(activeFlash) {
+            FlashPane(sessionViewModel.flashStatusFor(selectedSessionId), activeFlash, modifier.imePadding()) {
+                sessionViewModel.stopFlash(selectedSessionId, activeFlash)
+            }
+        }
         return
     }
     Column(
@@ -432,8 +434,8 @@ fun TerminalContent(
                 ),
                 singleLine = true,
             )
-            if (sandboxController?.supportsCodexFlash == true) {
-                androidx.compose.material3.TextButton(onClick = { flash = FlashTerminal() }, enabled = !isRunning) { Text("Codex", color = colors.prompt) }
+            if (sandboxController?.supportsCodexFlash == true && sessionViewModel != null && selectedSessionId != null) {
+                androidx.compose.material3.TextButton(onClick = { sessionViewModel.startFlash(selectedSessionId) }, enabled = !isRunning) { Text("Codex", color = colors.prompt) }
             }
             IconButton(
                 onClick = {
