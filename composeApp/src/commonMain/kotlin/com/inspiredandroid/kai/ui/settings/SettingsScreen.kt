@@ -278,6 +278,10 @@ fun SettingsScreenContent(
                                 ServicesContent(uiState = filteredUiState, actions = actions)
                             }
 
+                            SettingsTab.Media -> {
+                                MediaContent()
+                            }
+
                             SettingsTab.Integrations -> {
                                 IntegrationsContent()
                             }
@@ -422,6 +426,7 @@ private fun SettingsTabSelector(
                             SettingsTab.General -> stringResource(Res.string.settings_tab_general)
                             SettingsTab.Agent -> stringResource(Res.string.settings_tab_agent)
                             SettingsTab.Services -> stringResource(Res.string.settings_tab_services)
+                            SettingsTab.Media -> stringResource(Res.string.settings_tab_media)
                             SettingsTab.Tools -> stringResource(Res.string.settings_tab_tools)
                             SettingsTab.Sandbox -> stringResource(Res.string.settings_tab_sandbox)
                             SettingsTab.Integrations -> stringResource(Res.string.settings_tab_integrations)

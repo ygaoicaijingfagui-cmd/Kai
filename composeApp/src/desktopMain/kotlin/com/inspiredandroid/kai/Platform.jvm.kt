@@ -231,3 +231,13 @@ actual fun sendHeartbeatNotification(title: String, body: String) {
         // notify-send missing, AWT headless, sandboxed osascript, etc. — fall back silently.
     }
 }
+
+actual fun saveMediaFile(folder: String, fileName: String, bytes: ByteArray): String? = try {
+    val dir = java.io.File(folder)
+    if (!dir.exists()) dir.mkdirs()
+    val target = java.io.File(dir, fileName)
+    target.writeBytes(bytes)
+    target.absolutePath
+} catch (_: Exception) {
+    null
+}

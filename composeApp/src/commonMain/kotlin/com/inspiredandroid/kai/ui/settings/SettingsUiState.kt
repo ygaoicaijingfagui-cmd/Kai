@@ -55,6 +55,7 @@ enum class SettingsTab {
     General,
     Agent,
     Services,
+    Media,
     Tools,
     Sandbox,
     Integrations,

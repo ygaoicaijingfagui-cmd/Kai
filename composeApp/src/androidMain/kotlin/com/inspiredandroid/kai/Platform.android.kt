@@ -300,3 +300,19 @@ actual suspend fun saveFileToDevice(bytes: ByteArray, baseName: String, extensio
     val file = FileKit.openFileSaver(suggestedName = baseName, defaultExtension = extension)
     file?.write(bytes)
 }
+
+actual fun saveMediaFile(folder: String, fileName: String, bytes: ByteArray): String? = try {
+    val dir = java.io.File(folder)
+    if (!dir.exists()) dir.mkdirs()
+    val target = java.io.File(dir, fileName)
+    target.writeBytes(bytes)
+    if (fileName.endsWith(".png", true) || fileName.endsWith(".jpg", true) || fileName.endsWith(".mp4", true)) {
+        runCatching {
+            val context: Context by inject(Context::class.java)
+            android.media.MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), null, null)
+        }
+    }
+    target.absolutePath
+} catch (_: Exception) {
+    null
+}
