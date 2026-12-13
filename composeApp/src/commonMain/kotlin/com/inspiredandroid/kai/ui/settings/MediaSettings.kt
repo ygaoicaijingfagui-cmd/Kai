@@ -2,6 +2,7 @@
 
 package com.inspiredandroid.kai.ui.settings
 
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
