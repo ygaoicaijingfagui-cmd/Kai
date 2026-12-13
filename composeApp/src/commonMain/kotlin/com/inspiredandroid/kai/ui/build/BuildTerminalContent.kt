@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -269,24 +270,35 @@ internal fun BuildTerminalContent(
                         // request for the keyboard. The keyboard button in the
                         // input bar stays the way to raise the IME.
                         val mouseActive = terminal.mouse.enabled && busy
-                        TerminalGrid(
-                            snapshot = terminal,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(
-                                    when {
-                                        mouseActive -> terminalMouseInput(
-                                            snapshot = terminal,
-                                            cell = cell,
-                                            onMouse = onMouse,
-                                        )
-                                        keyboardActive -> Modifier.pointerInput(Unit) {
-                                            detectTapGestures { showKeyboardRequest++ }
-                                        }
-                                        else -> Modifier
-                                    },
-                                ),
-                        )
+                        val grid: @Composable () -> Unit = {
+                            TerminalGrid(
+                                snapshot = terminal,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        when {
+                                            mouseActive -> terminalMouseInput(
+                                                snapshot = terminal,
+                                                cell = cell,
+                                                selectable = preferLineInput,
+                                                onMouse = onMouse,
+                                            )
+                                            keyboardActive && preferLineInput -> Modifier.pointerInput(Unit) {
+                                                awaitEachGesture {
+                                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                                    val up = waitForUpOrCancellation()
+                                                    if (up != null && up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) showKeyboardRequest++
+                                                }
+                                            }
+                                            keyboardActive -> Modifier.pointerInput(Unit) {
+                                                detectTapGestures { showKeyboardRequest++ }
+                                            }
+                                            else -> Modifier
+                                        },
+                                    ),
+                            )
+                        }
+                        if (preferLineInput) SelectionContainer { grid() } else grid()
 
                         if (keyboardActive) {
                             PlatformTerminalKeyboard(
@@ -557,6 +569,7 @@ internal fun buildTerminalText(snapshot: TerminalSnapshot): AnnotatedString = bu
 private fun terminalMouseInput(
     snapshot: TerminalSnapshot,
     cell: TerminalCellMetrics,
+    selectable: Boolean,
     onMouse: (String) -> Unit,
 ): Modifier {
     // The snapshot changes on every repaint; reading it through these holders
@@ -580,6 +593,10 @@ private fun terminalMouseInput(
             while (true) {
                 val event = awaitPointerEvent()
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                // A hold belongs to text selection, not the PTY mouse.
+                if (selectable && !scrolled && travelled <= viewConfiguration.touchSlop &&
+                    change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+                ) return@awaitEachGesture
                 val delta = change.position - position
                 position = change.position
                 travelled += delta.getDistance()

@@ -24,7 +24,7 @@ internal suspend fun LinuxSandboxManager.runFlashTask(repo: DataRepository, pty:
     if (url !in setOf("", "https://api.deepseek.com", "https://api.deepseek.com/v1")) return@withContext "不支持自定义服务地址。"
     val key = repo.getInstanceApiKey(account.instanceId).trim()
     if (key.isBlank()) return@withContext "请在凯伊服务设置中填写新的 DeepSeek 密钥。"
-    withTimeoutOrNull(300_000L) {
+    coroutineScope {
         FlashRelay(key, tmpPath).use { relay ->
             val id = UUID.randomUUID().toString()
             val sizeFile = File(tmpPath, "kai-size-$id")
@@ -91,7 +91,7 @@ internal suspend fun LinuxSandboxManager.runFlashTask(repo: DataRepository, pty:
                 pty.screen.value = pty.screen.value.copy(terminal = synchronized(screen) { screen.snapshot() }, busy = false)
             }
         }
-    } ?: "会话已超时，授权已结束。"
+    }
 }
 
 internal class FlashRelay(private val key: String, private val tmp: String) : java.io.Closeable {
@@ -101,7 +101,6 @@ internal class FlashRelay(private val key: String, private val tmp: String) : ja
     @Volatile private var client: Socket? = null
     @Volatile private var upstream: HttpsURLConnection? = null
     @Volatile var failure: String? = null
-    private var remaining = 8
 
     fun command() = """
         set -e
@@ -169,10 +168,6 @@ internal class FlashRelay(private val key: String, private val tmp: String) : ja
         require(body["model"] == JsonPrimitive(MODEL) && body["stream"] == JsonPrimitive(true))
         require(body["background"] != JsonPrimitive(true))
         require(body["tools"]?.jsonArray.orEmpty().all { it.jsonObject["type"]?.jsonPrimitive?.content in setOf("function", "custom", "namespace", "tool_search", "local_shell") })
-        if (remaining <= 0) {
-            failure = "本次授权请求数已用完。"
-            return socket.reject()
-        }
         // Never forward raw client headers, a caller-selected URL or ambiguous duplicate JSON keys.
         val bytes = JsonObject(body + ("store" to JsonPrimitive(false))).toString().toByteArray()
         val conn = URL(ENDPOINT).openConnection(Proxy.NO_PROXY) as HttpsURLConnection
@@ -190,7 +185,6 @@ internal class FlashRelay(private val key: String, private val tmp: String) : ja
             conn.setRequestProperty("Accept-Encoding", "identity")
             currentCoroutineContext().ensureActive()
             check(!server.isClosed)
-            remaining--
             conn.outputStream.use { it.write(bytes) }
             val status = conn.responseCode
             if (status != 200 || conn.contentType?.substringBefore(';') != "text/event-stream") {
