@@ -20,7 +20,8 @@ internal suspend fun LinuxSandboxManager.runFlashTask(repo: DataRepository, pty:
     val route = repo.codexRoutes().singleOrNull { it.id == choice.id && it.fingerprint == choice.fingerprint }
         ?: return@withContext "服务配置已变更，请退出后长按 Codex 重新选择。"
     val key = repo.getInstanceApiKey(choice.id).trim()
-    if (key.isEmpty() && route.service.requiresApiKey) return@withContext "请先在凯伊服务设置中填写密钥。"
+    if (choice.direct && !directBaseAllowed(route.base)) return@withContext "请检查直连服务的 HTTPS 基础地址。"
+    if (key.isEmpty() && (choice.direct || route.service.requiresApiKey)) return@withContext "请先在凯伊服务设置中填写密钥。"
     coroutineScope {
         FlashRelay(key, tmpPath, choice, route).use { relay ->
             val id = UUID.randomUUID().toString()
@@ -30,7 +31,7 @@ internal suspend fun LinuxSandboxManager.runFlashTask(repo: DataRepository, pty:
             val screen = TerminalScreen(cols, rows)
             val repaint = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
             val executor = BuildProotExecutor(createLauncher(), tmpPath, cols, rows,
-                "/tmp/${sizeFile.name}", pidFile.name, mapOf("KAI_TASK" to relay.ticket))
+                "/tmp/${sizeFile.name}", pidFile.name, if (choice.direct) mapOf("KAI_DIRECT_API_KEY" to key) else mapOf("KAI_TASK" to relay.ticket))
             val replies = kotlinx.coroutines.channels.Channel<String>(64)
             var tail = ""
             val handle = executor.executeStreaming(relay.command(), "/root/kai-src") { bytes, n ->
@@ -54,7 +55,7 @@ internal suspend fun LinuxSandboxManager.runFlashTask(repo: DataRepository, pty:
             try {
                 coroutineScope {
                     val jobs = listOf(
-                        launch { relay.serve() },
+                        launch { if (!choice.direct) relay.serve() },
                         launch { for (text in replies) handle.writeText(text) },
                         launch { for (text in pty.input) handle.writeText(text) },
                         launch {
@@ -91,27 +92,44 @@ internal suspend fun LinuxSandboxManager.runFlashTask(repo: DataRepository, pty:
     }
 }
 
+internal fun directBaseAllowed(base: String): Boolean = runCatching {
+    val uri = URI(base)
+    uri.scheme == "https" && uri.host != null && uri.rawUserInfo == null && uri.rawQuery == null &&
+        uri.rawFragment == null && uri.port in -1..65535 && uri.port != 0 &&
+        Regex("https://[a-zA-Z0-9.\\[\\]:-]+(?:/[a-zA-Z0-9._~%/-]*)?").matches(base)
+}.getOrDefault(false)
+
 internal class FlashRelay(private val key: String, private val tmp: String, private val choice: CodexChoice, route: CodexRoute) : java.io.Closeable {
     private val endpoint = route.base + if (choice.responses) "/responses" else "/chat/completions"
     private val bridge = if (choice.responses) null else ChatBridge(route.service.reasoningRequestMode == ReasoningRequestMode.REASONING_CONTENT)
     private val catalog = if (route.service == Service.DeepSeek && choice.model == "deepseek-flash" && choice.responses)
         "-c 'model_catalog_json=\"/root/.codex/flash-only.json\"'" else ""
     private val home = "kai-codex-${UUID.randomUUID()}"
-    private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+    private val directBase = route.base
+    private val listener = lazy { ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")) }
+    private val server by listener
     val ticket = UUID.randomUUID().toString()
     @Volatile private var client: Socket? = null
     @Volatile private var upstream: HttpURLConnection? = null
     @Volatile var failure: String? = null
 
-    fun command() = """
+    fun command(): String {
+        val provider = if (choice.direct) {
+            require(choice.responses && directBaseAllowed(directBase))
+            """-c 'model_providers.kaiflash={name="Kai Direct",base_url="$directBase",wire_api="responses",env_key="KAI_DIRECT_API_KEY",requires_openai_auth=false}' -c 'shell_environment_policy.exclude=["KAI_DIRECT_API_KEY"]'"""
+        } else {
+            """-c 'model_providers.kaiflash={name="Kai Codex",base_url="http://127.0.0.1:${server.localPort}",wire_api="responses",env_key="KAI_TASK",request_max_retries=0,stream_max_retries=0}'"""
+        }
+        return """
         set -e
         cd /root/kai-src
         export CODEX_HOME=/tmp/$home
         mkdir -m 700 "${'$'}CODEX_HOME"
         exec /usr/local/bin/codex -a never -s read-only -m '${choice.model}' \
           -c 'model_provider="kaiflash"' $catalog -c 'web_search="disabled"' \
-          -c 'model_providers.kaiflash={name="Kai Codex",base_url="http://127.0.0.1:${server.localPort}",wire_api="responses",env_key="KAI_TASK",request_max_retries=0,stream_max_retries=0}'
-    """.trimIndent()
+          $provider
+        """.trimIndent()
+    }
 
     override fun close() {
         shutdown()
@@ -124,7 +142,7 @@ internal class FlashRelay(private val key: String, private val tmp: String, priv
     }
 
     fun shutdown() {
-        runCatching { server.close() }
+        if (listener.isInitialized()) runCatching { server.close() }
         runCatching { client?.close() }
         runCatching { upstream?.disconnect() }
     }

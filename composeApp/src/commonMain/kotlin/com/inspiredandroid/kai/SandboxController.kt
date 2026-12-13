@@ -120,8 +120,8 @@ object SandboxSessions {
 }
 
 data class CodexSource(val id: String, val label: String, val models: List<String>, val responses: Boolean, val fingerprint: String)
-data class CodexChoice(val id: String, val model: String, val responses: Boolean, val fingerprint: String) {
-    fun valid() = Regex("[a-zA-Z0-9_][a-zA-Z0-9_./:@+-]{0,255}").matches(model)
+data class CodexChoice(val id: String, val model: String, val responses: Boolean, val fingerprint: String, val direct: Boolean = false) {
+    fun valid() = (!direct || responses) && Regex("[a-zA-Z0-9_][a-zA-Z0-9_./:@+-]{0,255}").matches(model)
 }
 
 interface SandboxController : FileBrowserSource {

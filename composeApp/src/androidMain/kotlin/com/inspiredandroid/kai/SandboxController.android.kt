@@ -46,12 +46,12 @@ class AndroidSandboxController : SandboxController {
             val route = repository.codexRoutes().singleOrNull { it.service == Service.DeepSeek } ?: return null
             return CodexChoice(route.id, "deepseek-flash", true, route.fingerprint)
         }
-        return CodexChoice(id, prefs["model"] as? String ?: "", prefs["responses"] == true, prefs["fingerprint"] as? String ?: "")
+        return CodexChoice(id, prefs["model"] as? String ?: "", prefs["responses"] == true, prefs["fingerprint"] as? String ?: "", prefs["direct"] == true)
     }
     override fun saveCodexChoice(choice: CodexChoice) {
         require(choice.valid())
         codexPrefs.edit().putString("instance", choice.id).putString("model", choice.model)
-            .putBoolean("responses", choice.responses).putString("fingerprint", choice.fingerprint).apply()
+            .putBoolean("direct", choice.direct).putBoolean("responses", choice.responses).putString("fingerprint", choice.fingerprint).apply()
     }
     override suspend fun runCodexFlash(pty: FlashTerminal): String {
         return sandboxManager.runFlashTask(repository, pty)

@@ -33,10 +33,11 @@ internal fun CodexPicker(
     val saved = remember { controller.codexChoice() }
     var source by remember { mutableStateOf(sources.find { it.id == saved?.id } ?: sources.firstOrNull()) }
     val selected = source
-    val previous = saved?.takeIf { it.id == selected?.id }
+    val previous = saved?.takeIf { it.id == selected?.id && it.fingerprint == selected?.fingerprint }
     var model by remember(selected) { mutableStateOf(previous?.model ?: selected?.models?.firstOrNull().orEmpty()) }
     var responses by remember(selected) { mutableStateOf(previous?.responses ?: selected?.responses ?: false) }
-    val choice = selected?.let { CodexChoice(it.id, model.trim(), responses, it.fingerprint) }
+    var direct by remember(selected) { mutableStateOf(previous?.direct == true) }
+    val choice = selected?.let { CodexChoice(it.id, model.trim(), responses, it.fingerprint, direct) }
     var expanded by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { open = false }, title = { Text("Codex 模型") },
@@ -52,9 +53,13 @@ internal fun CodexPicker(
                     item {
                         OutlinedTextField(model, { model = it }, singleLine = true, label = { Text("模型 ID（可手填）") },
                             isError = choice?.valid() != true, modifier = Modifier.fillMaxWidth())
-                        TextButton(onClick = { responses = !responses }) {
+                        TextButton(onClick = { responses = !responses; direct = false }) {
                             Text(if (responses) "协议：Responses ⇄" else "协议：Chat Completions ⇄")
                         }
+                        TextButton(onClick = { direct = !direct; if (direct) responses = true }) {
+                            Text(if (direct) "✓ Responses 直连" else "启用 Responses 直连")
+                        }
+                        if (direct) Text("直连会将所选服务的密钥交给沙盒内的 Codex 进程。仅用于可信环境。", style = MaterialTheme.typography.bodySmall)
                         if (selected.models.isNotEmpty()) TextButton(onClick = { expanded = !expanded }) {
                             Text(if (expanded) "收起模型列表" else "从已配置模型选择 ›")
                         }
