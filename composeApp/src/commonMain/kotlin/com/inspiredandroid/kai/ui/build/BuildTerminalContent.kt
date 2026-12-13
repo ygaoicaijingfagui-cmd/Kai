@@ -173,6 +173,7 @@ internal fun BuildTerminalContent(
     onMouse: (String) -> Unit,
     onResize: (columns: Int, rows: Int) -> Unit,
     modifier: Modifier = Modifier,
+    preferLineInput: Boolean = false,
 ) {
     val terminal = session.terminal
     val busy = session.busy
@@ -180,7 +181,7 @@ internal fun BuildTerminalContent(
     var input by remember(session.id) { mutableStateOf("") }
     // Keys straight to the PTY is the default where the platform can do it —
     // that is the only way a TUI reacts while the user is still typing.
-    var rawInput by remember { mutableStateOf(supportsRawTerminalInput) }
+    var rawInput by remember { mutableStateOf(supportsRawTerminalInput && !preferLineInput) }
     var latched by remember { mutableStateOf(TerminalModifiers.None) }
     var showKeyboardRequest by remember { mutableIntStateOf(0) }
     // A tab is opened to be typed into, so its first appearance raises the
@@ -309,7 +310,13 @@ internal fun BuildTerminalContent(
                     enabled = busy,
                     latched = latched,
                     onLatchChange = { latched = it },
-                    onKey = { key -> onKey(key, consumeLatch(TerminalModifiers.None)) },
+                    onKey = { key ->
+                        if (preferLineInput && !rawInput && key == TerminalKey.Enter && latched == TerminalModifiers.None) {
+                            submit()
+                        } else {
+                            onKey(key, consumeLatch(TerminalModifiers.None))
+                        }
+                    },
                     rawInput = rawInput,
                     onToggleInputMode = if (supportsRawTerminalInput) {
                         {
@@ -371,7 +378,7 @@ internal fun BuildTerminalContent(
                                 textStyle = monoStyle(14.sp, AnsiPalette[7]),
                                 placeholder = {
                                     Text(
-                                        text = stringResource(
+                                        text = if (preferLineInput && busy) "输入或粘贴给 Codex" else stringResource(
                                             if (busy) {
                                                 Res.string.kai_build_terminal_running
                                             } else {
