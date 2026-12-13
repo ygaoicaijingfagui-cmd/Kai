@@ -619,7 +619,6 @@ private fun ChatModeScreen(
             TerminalWorkspace(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 pane = if (isSandboxOpen && !sandboxState.sandboxReady) TerminalPane.Full else pane,
-                onPane = { pane = it },
                 standalone = {
                     SandboxTabsContent(
                         sandboxState = sandboxState,
