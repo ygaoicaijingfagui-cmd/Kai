@@ -135,6 +135,7 @@ fun SettingsScreen(
         uiState = uiState,
         actions = viewModel.actions,
         sandboxState = sandboxState,
+        codexController = sandboxViewModel.sandboxController,
         onToggleSandbox = sandboxViewModel::onToggleSandbox,
         onSelectDistro = sandboxViewModel::onSelectDistro,
         onSetupSandbox = sandboxViewModel::onSetupSandbox,
@@ -152,6 +153,7 @@ fun SettingsScreenContent(
     uiState: SettingsUiState,
     actions: SettingsActions = SettingsActions.NoOp,
     sandboxState: SandboxUiState = SandboxUiState(),
+    codexController: com.inspiredandroid.kai.SandboxController? = null,
     onToggleSandbox: (Boolean) -> Unit = {},
     onSelectDistro: (LinuxDistro) -> Unit = {},
     onSetupSandbox: () -> Unit = {},
@@ -310,6 +312,7 @@ fun SettingsScreenContent(
                             }
 
                             SettingsTab.Sandbox -> {
+                                if (codexController?.supportsCodexFlash == true) CodexPicker(codexController)
                                 SandboxSettingsCard(
                                     sandboxState = sandboxState,
                                     onToggleSandbox = onToggleSandbox,

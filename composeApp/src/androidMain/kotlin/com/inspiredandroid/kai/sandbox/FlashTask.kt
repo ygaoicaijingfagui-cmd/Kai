@@ -11,21 +11,18 @@ import com.inspiredandroid.kai.build.terminal.TerminalScreen
 import java.io.File
 import java.net.*
 import java.util.UUID
-import javax.net.ssl.HttpsURLConnection
-
-private const val MODEL = "deepseek-flash"
-private const val ENDPOINT = "https://api.deepseek.com/responses"
+import com.inspiredandroid.kai.CodexChoice
+import com.inspiredandroid.kai.data.ReasoningRequestMode
 
 internal suspend fun LinuxSandboxManager.runFlashTask(repo: DataRepository, pty: FlashTerminal): String = withContext(Dispatchers.IO) {
     if (state.value != SandboxState.Ready) return@withContext "请先启动 Linux 沙盒。"
-    val account = repo.getConfiguredServiceInstances().filter { it.serviceId == Service.DeepSeek.id }.singleOrNull()
-        ?: return@withContext "需要唯一一个 DeepSeek 官方服务实例，未发送请求。"
-    val url = repo.getInstanceBaseUrl(account.instanceId, Service.DeepSeek).trimEnd('/')
-    if (url !in setOf("", "https://api.deepseek.com", "https://api.deepseek.com/v1")) return@withContext "不支持自定义服务地址。"
-    val key = repo.getInstanceApiKey(account.instanceId).trim()
-    if (key.isBlank()) return@withContext "请在凯伊服务设置中填写新的 DeepSeek 密钥。"
+    val choice = pty.choice?.takeIf { it.valid() } ?: return@withContext "请退出后长按 Codex 选择服务和模型。"
+    val route = repo.codexRoutes().singleOrNull { it.id == choice.id && it.fingerprint == choice.fingerprint }
+        ?: return@withContext "服务配置已变更，请退出后长按 Codex 重新选择。"
+    val key = repo.getInstanceApiKey(choice.id).trim()
+    if (key.isEmpty() && route.service.requiresApiKey) return@withContext "请先在凯伊服务设置中填写密钥。"
     coroutineScope {
-        FlashRelay(key, tmpPath).use { relay ->
+        FlashRelay(key, tmpPath, choice, route).use { relay ->
             val id = UUID.randomUUID().toString()
             val sizeFile = File(tmpPath, "kai-size-$id")
             val pidFile = File(tmpPath, "kai-pid-$id")
@@ -78,7 +75,7 @@ internal suspend fun LinuxSandboxManager.runFlashTask(repo: DataRepository, pty:
                         val waiter = java.util.concurrent.CompletableFuture.supplyAsync { handle.awaitExit() }
                         while (!waiter.isDone) delay(100)
                         val exit = waiter.get()
-                        relay.failure ?: if (exit == 0) "" else "Codex 退出 ($exit)，请检查安装和 Flash 配置。"
+                        relay.failure ?: if (exit == 0) "" else "Codex 退出 ($exit)，请检查安装和模型配置。"
                     } finally {
                         jobs.forEach { it.cancel() }
                         relay.shutdown()
@@ -94,12 +91,16 @@ internal suspend fun LinuxSandboxManager.runFlashTask(repo: DataRepository, pty:
     }
 }
 
-internal class FlashRelay(private val key: String, private val tmp: String) : java.io.Closeable {
+internal class FlashRelay(private val key: String, private val tmp: String, private val choice: CodexChoice, route: CodexRoute) : java.io.Closeable {
+    private val endpoint = route.base + if (choice.responses) "/responses" else "/chat/completions"
+    private val bridge = if (choice.responses) null else ChatBridge(route.service.reasoningRequestMode == ReasoningRequestMode.REASONING_CONTENT)
+    private val catalog = if (route.service == Service.DeepSeek && choice.model == "deepseek-flash" && choice.responses)
+        "-c 'model_catalog_json=\"/root/.codex/flash-only.json\"'" else ""
     private val home = "kai-codex-${UUID.randomUUID()}"
     private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
     val ticket = UUID.randomUUID().toString()
     @Volatile private var client: Socket? = null
-    @Volatile private var upstream: HttpsURLConnection? = null
+    @Volatile private var upstream: HttpURLConnection? = null
     @Volatile var failure: String? = null
 
     fun command() = """
@@ -107,9 +108,9 @@ internal class FlashRelay(private val key: String, private val tmp: String) : ja
         cd /root/kai-src
         export CODEX_HOME=/tmp/$home
         mkdir -m 700 "${'$'}CODEX_HOME"
-        exec /usr/local/bin/codex -a never -s read-only -m $MODEL \
-          -c 'model_provider="kaiflash"' -c 'model_catalog_json="/root/.codex/flash-only.json"' -c 'web_search="disabled"' \
-          -c 'model_providers.kaiflash={name="Kai Flash",base_url="http://127.0.0.1:${server.localPort}",wire_api="responses",env_key="KAI_TASK",request_max_retries=0,stream_max_retries=0}'
+        exec /usr/local/bin/codex -a never -s read-only -m '${choice.model}' \
+          -c 'model_provider="kaiflash"' $catalog -c 'web_search="disabled"' \
+          -c 'model_providers.kaiflash={name="Kai Codex",base_url="http://127.0.0.1:${server.localPort}",wire_api="responses",env_key="KAI_TASK",request_max_retries=0,stream_max_retries=0}'
     """.trimIndent()
 
     override fun close() {
@@ -165,12 +166,13 @@ internal class FlashRelay(private val key: String, private val tmp: String) : ja
         val raw = ByteArray(size)
         java.io.DataInputStream(input).readFully(raw)
         val body = Json.parseToJsonElement(raw.decodeToString()).jsonObject
-        require(body["model"] == JsonPrimitive(MODEL) && body["stream"] == JsonPrimitive(true))
+        require(body["model"] == JsonPrimitive(choice.model) && body["stream"] == JsonPrimitive(true))
         require(body["background"] != JsonPrimitive(true))
         require(body["tools"]?.jsonArray.orEmpty().all { it.jsonObject["type"]?.jsonPrimitive?.content in setOf("function", "custom", "namespace", "tool_search", "local_shell") })
         // Never forward raw client headers, a caller-selected URL or ambiguous duplicate JSON keys.
-        val bytes = JsonObject(body + ("store" to JsonPrimitive(false))).toString().toByteArray()
-        val conn = URL(ENDPOINT).openConnection(Proxy.NO_PROXY) as HttpsURLConnection
+        val request = bridge?.request(body) ?: JsonObject(body + ("store" to JsonPrimitive(false)))
+        val bytes = request.toString().toByteArray()
+        val conn = URL(endpoint).openConnection(Proxy.NO_PROXY) as HttpURLConnection
         upstream = conn
         try {
             conn.instanceFollowRedirects = false
@@ -179,7 +181,7 @@ internal class FlashRelay(private val key: String, private val tmp: String) : ja
             conn.requestMethod = "POST"
             conn.doOutput = true
             conn.setFixedLengthStreamingMode(bytes.size)
-            conn.setRequestProperty("Authorization", "Bearer $key")
+            if (key.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer $key")
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("Accept", "text/event-stream")
             conn.setRequestProperty("Accept-Encoding", "identity")
@@ -188,12 +190,13 @@ internal class FlashRelay(private val key: String, private val tmp: String) : ja
             conn.outputStream.use { it.write(bytes) }
             val status = conn.responseCode
             if (status != 200 || conn.contentType?.substringBefore(';') != "text/event-stream") {
-                failure = "DeepSeek 返回 HTTP $status，请检查授权、余额和接口兼容性。"
+                failure = "${choice.model} 返回 HTTP $status，请检查授权、余额和接口兼容性。"
                 return socket.reject()
             }
             val out = socket.getOutputStream()
             out.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".toByteArray())
-            conn.inputStream.use { it.copyTo(out) }
+            failure = null
+            conn.inputStream.use { if (bridge == null) it.copyTo(out) else bridge.stream(it, out) }
         } finally {
             conn.disconnect()
             upstream = null

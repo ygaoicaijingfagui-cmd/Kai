@@ -117,8 +117,8 @@ class SandboxSessionViewModel(
     internal fun startFlash(id: String) {
         val state = sessionState(id)
         if (state.isRunning || state.flash.value != null) return
-        val pty = FlashTerminal()
-        state.flashStatus.value = "DeepSeek Flash · 只读 · 收起后仍按量计费"
+        val pty = FlashTerminal(sandboxController.codexChoice())
+        state.flashStatus.value = "${pty.choice?.model ?: "Codex"} · 只读 · 收起后仍按量计费"
         state.flash.value = pty
         state.flashJob = viewModelScope.launch {
             val result = try {

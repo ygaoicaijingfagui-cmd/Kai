@@ -42,7 +42,7 @@ data class SandboxUiState(
 
 class SandboxViewModel(
     private val dataRepository: DataRepository,
-    private val sandboxController: SandboxController,
+    internal val sandboxController: SandboxController,
 ) : ViewModel() {
 
     // Seed synchronously from the controller's current status so the first

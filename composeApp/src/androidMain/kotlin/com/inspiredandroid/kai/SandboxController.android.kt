@@ -1,6 +1,8 @@
 package com.inspiredandroid.kai
 
 import android.content.Context
+import com.inspiredandroid.kai.sandbox.codexRoutes
+import com.inspiredandroid.kai.data.Service
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.inspiredandroid.kai.linux.LinuxDistro
 import com.inspiredandroid.kai.sandbox.LinuxSandboxManager
@@ -34,8 +36,24 @@ actual fun createSandboxController(): SandboxController = AndroidSandboxControll
 
 class AndroidSandboxController : SandboxController {
     override val supportsCodexFlash = true
+    private val repository: com.inspiredandroid.kai.data.DataRepository by inject(com.inspiredandroid.kai.data.DataRepository::class.java)
+    private val codexPrefs get() = context.getSharedPreferences("codex-model", Context.MODE_PRIVATE)
+    override fun codexSources() = repository.codexRoutes().map { it.source(repository) }
+    override fun codexChoice(): CodexChoice? {
+        val prefs = codexPrefs.all
+        val id = prefs["instance"] as? String
+        if (id == null) {
+            val route = repository.codexRoutes().singleOrNull { it.service == Service.DeepSeek } ?: return null
+            return CodexChoice(route.id, "deepseek-flash", true, route.fingerprint)
+        }
+        return CodexChoice(id, prefs["model"] as? String ?: "", prefs["responses"] == true, prefs["fingerprint"] as? String ?: "")
+    }
+    override fun saveCodexChoice(choice: CodexChoice) {
+        require(choice.valid())
+        codexPrefs.edit().putString("instance", choice.id).putString("model", choice.model)
+            .putBoolean("responses", choice.responses).putString("fingerprint", choice.fingerprint).apply()
+    }
     override suspend fun runCodexFlash(pty: FlashTerminal): String {
-        val repository: com.inspiredandroid.kai.data.DataRepository by inject(com.inspiredandroid.kai.data.DataRepository::class.java)
         return sandboxManager.runFlashTask(repository, pty)
     }
 

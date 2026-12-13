@@ -119,8 +119,16 @@ object SandboxSessions {
     fun isPersistable(sessionId: String): Boolean = sessionId != TERMINAL && sessionId != SYSTEM && sessionId != DEFAULT
 }
 
+data class CodexSource(val id: String, val label: String, val models: List<String>, val responses: Boolean, val fingerprint: String)
+data class CodexChoice(val id: String, val model: String, val responses: Boolean, val fingerprint: String) {
+    fun valid() = Regex("[a-zA-Z0-9_][a-zA-Z0-9_./:@+-]{0,255}").matches(model)
+}
+
 interface SandboxController : FileBrowserSource {
     val supportsCodexFlash: Boolean get() = false
+    fun codexSources(): List<CodexSource> = emptyList()
+    fun codexChoice(): CodexChoice? = null
+    fun saveCodexChoice(choice: CodexChoice) {}
     suspend fun runCodexFlash(pty: FlashTerminal): String = error("Codex unavailable")
 
     val status: StateFlow<SandboxStatus>
@@ -208,7 +216,7 @@ class NoOpSandboxController : SandboxController {
 
 expect fun createSandboxController(): SandboxController
 
-class FlashTerminal {
+class FlashTerminal(val choice: CodexChoice? = null) {
     val screen = kotlinx.coroutines.flow.MutableStateFlow(com.inspiredandroid.kai.build.BuildTerminalSession(
         id = "flash", project = "kai-src", agentId = "codex", number = 1,
     ))

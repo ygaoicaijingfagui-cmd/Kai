@@ -435,7 +435,7 @@ fun TerminalContent(
                 singleLine = true,
             )
             if (sandboxController?.supportsCodexFlash == true && sessionViewModel != null && selectedSessionId != null) {
-                androidx.compose.material3.TextButton(onClick = { sessionViewModel.startFlash(selectedSessionId) }, enabled = !isRunning) { Text("Codex", color = colors.prompt) }
+                CodexPicker(sandboxController, colors.prompt, !isRunning) { sessionViewModel.startFlash(selectedSessionId) }
             }
             IconButton(
                 onClick = {
