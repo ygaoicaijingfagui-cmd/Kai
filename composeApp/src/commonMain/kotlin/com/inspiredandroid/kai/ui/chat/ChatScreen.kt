@@ -1010,9 +1010,19 @@ private fun ChatModeScreen(
                 } else {
                     needsSandbox && previewSandboxState?.sandboxReady != true
                 }
-                if (!uiState.isLoading && uiState.history.lastOrNull()?.role == History.Role.USER && uiState.error == null) {
-                    var confirm by remember(uiState.currentConversationId) { mutableStateOf(false) }
-                    androidx.compose.material3.TextButton(onClick = { confirm = true }) { Text("未收到完整回复 · 重新请求") }
+                var dismissedRetries by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+                val pendingMessage = uiState.history.lastOrNull()
+                val retryKey = "${uiState.currentConversationId}:${pendingMessage?.id}"
+                if (!uiState.isLoading && pendingMessage?.role == History.Role.USER && uiState.error == null && retryKey !in dismissedRetries) {
+                    var confirm by remember(retryKey) { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.TextButton(onClick = { confirm = true }, modifier = Modifier.weight(1f)) {
+                            Text("未收到完整回复 · 重新请求")
+                        }
+                        IconButton(onClick = { dismissedRetries = ArrayList(dismissedRetries).apply { add(retryKey) } }) {
+                            Icon(Icons.Default.Close, contentDescription = "关闭本条重试提示")
+                        }
+                    }
                     if (confirm) androidx.compose.material3.AlertDialog(
                         onDismissRequest = { confirm = false },
                         title = { Text("重新发送上次请求？") },
