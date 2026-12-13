@@ -121,16 +121,18 @@ internal class TextTasks(private val repo: DataRepository, private val settings:
 }
 
 @Composable
-internal fun TextTaskCenter() {
+internal fun TextTaskCenter(actions: ChatActions) {
+    val chats = actions.liveChats()
     val tasks = koinInject<TextTasks>()
     val rows = tasks.rows
     val waiting = rows.count { it.stage == "排队中" }
     val active = rows.count { it.live }
+    val totalActive = active + chats.size
     var open by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     IconButton(onClick = { open = true }) {
-        BadgedBox(badge = { if (active > 0) Badge { Text(active.toString()) } }) {
-            Icon(vectorResource(Res.drawable.ic_task_center), "任务中心，${active - waiting} 运行，$waiting 排队", tint = MaterialTheme.colorScheme.onBackground)
+        BadgedBox(badge = { if (totalActive > 0) Badge { Text(totalActive.toString()) } }) {
+            Icon(vectorResource(Res.drawable.ic_task_center), "任务中心，${totalActive - waiting} 运行，$waiting 排队", tint = MaterialTheme.colorScheme.onBackground)
         }
     }
     if (!open) return
@@ -208,7 +210,20 @@ internal fun TextTaskCenter() {
                         }) { Text(if (active >= 10) "队列已满" else "加入队列") }
                     }
                     }
-                    if (page == "任务中心" && visible.isEmpty()) item {
+                    val showChats = page == "任务中心" && (filter == "全部" || filter == "进行中") && chats.isNotEmpty()
+                    if (showChats) items(chats.keys.toList(), key = { "chat:$it" }) { id ->
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text("会话运行中", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                Text(chats[id].orEmpty(), maxLines = 2)
+                                Row {
+                                    TextButton(onClick = { actions.loadConversation(id); open = false }) { Text("返回会话") }
+                                    TextButton(onClick = { actions.stopChat(id) }) { Text("停止", color = MaterialTheme.colorScheme.error) }
+                                }
+                            }
+                        }
+                    }
+                    if (page == "任务中心" && !showChats && visible.isEmpty()) item {
                         Text("暂无任务记录", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedButton(onClick = { page = "新建任务" }) { Text(if (draft.isBlank()) "新建任务" else "继续编辑草稿") }
                     }

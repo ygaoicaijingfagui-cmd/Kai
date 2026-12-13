@@ -29,5 +29,8 @@ data class ChatActions(
     val sendSmsDraft: (String) -> Unit,
     val discardSmsDraft: (String) -> Unit,
     val consumeComposerPrefill: () -> Unit,
+    val draftFor: ((String) -> androidx.compose.runtime.MutableState<androidx.compose.ui.text.input.TextFieldValue>)? = null,
+    val liveChats: () -> Map<String, String> = { emptyMap() },
+    val stopChat: (String) -> Unit = {},
     val branchAfterReply: (String, String) -> Unit = { _, _ -> },
 )

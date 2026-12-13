@@ -70,6 +70,8 @@ data class ConversationSummary(
 @Immutable
 data class ChatUiState(
     val actions: ChatActions,
+    val runningIds: Set<String> = emptySet(),
+    val unseenIds: Set<String> = emptySet(),
     val history: ImmutableList<History> = persistentListOf(),
     val isSpeechOutputEnabled: Boolean = false,
     val isLoading: Boolean = false,

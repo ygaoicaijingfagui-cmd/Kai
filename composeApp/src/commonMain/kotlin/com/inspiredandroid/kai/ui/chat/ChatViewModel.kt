@@ -1,5 +1,8 @@
 package com.inspiredandroid.kai.ui.chat
 
+import com.inspiredandroid.kai.data.RemoteDataRepository
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CoroutineStart
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.inspiredandroid.kai.data.Conversation
@@ -54,7 +57,17 @@ class ChatViewModel(
     private val localNetworkPermissionController: PermissionController = PermissionController(AppPermission.LOCAL_NETWORK),
 ) : ViewModel() {
 
+    private val textDrafts = mutableMapOf<String, androidx.compose.runtime.MutableState<androidx.compose.ui.text.input.TextFieldValue>>()
+    // Confined to viewModelScope's main dispatcher. Network work runs on backgroundDispatcher.
+    private class Turn(val repo: DataRepository, val label: String) { lateinit var job: Job }
+    private val turns = mutableMapOf<String, Turn>()
+    private val drafts = mutableMapOf<String, kotlinx.collections.immutable.ImmutableList<io.github.vinceglb.filekit.PlatformFile>>()
+    private val failures = mutableMapOf<String, UiError>()
+    private val live = androidx.compose.runtime.mutableStateOf<Map<String, String>>(emptyMap())
     private val actions = ChatActions(
+        draftFor = { id -> textDrafts.getOrPut(id) { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) } },
+        liveChats = { live.value },
+        stopChat = { id -> turns[id]?.job?.cancel() },
         ask = ::ask,
         retry = ::retry,
         toggleSpeechOutput = ::toggleSpeechOutput,
@@ -82,7 +95,18 @@ class ChatViewModel(
         consumeComposerPrefill = ::consumeComposerPrefill,
     )
     private val freeModeNames: Map<FreeMode, String> = FreeMode.entries.associateWith { "Free ${it.modelId.replaceFirstChar { c -> c.uppercase() }}" }
-    private var currentJob: Job? = null
+    private fun publish() {
+        live.value = turns.mapValues { it.value.label }
+        _state.update { it.copy(runningIds = turns.keys.toSet()) }
+    }
+    private fun selected() = dataRepository.currentConversationId.value.orEmpty()
+    private fun leave() {
+        val id = selected()
+        if (id.isEmpty()) textDrafts.remove(id)
+        if (id.isNotEmpty()) {
+            if (_state.value.files.isEmpty()) drafts.remove(id) else drafts[id] = _state.value.files
+        }
+    }
     private var pendingConversationDeleteJob: Job? = null
     private val _state = MutableStateFlow(
         ChatUiState(
@@ -119,7 +143,7 @@ class ChatViewModel(
                 _state.update { it.copy(fallbackStatus = status) }
             }
         }
-        taskScheduler.isLoadingCheck = { _state.value.isLoading }
+        taskScheduler.isLoadingCheck = { _state.value.runningIds.isNotEmpty() }
         taskScheduler.start()
 
         viewModelScope.launch {
@@ -175,7 +199,11 @@ class ChatViewModel(
                 val isInteractive = it.type == Conversation.TYPE_INTERACTIVE
                 ConversationSummary(
                     id = it.id,
-                    title = if (isHeartbeat) "" else it.title.ifEmpty { getString(Res.string.conversation_untitled) },
+                    title = if (isHeartbeat) "" else (when (it.id) {
+                        in state.runningIds -> "运行中 · "
+                        in state.unseenIds -> "未读 · "
+                        else -> ""
+                    }) + it.title.ifEmpty { getString(Res.string.conversation_untitled) },
                     updatedAt = it.updatedAt,
                     isHeartbeat = isHeartbeat,
                     isInteractive = isInteractive,
@@ -214,69 +242,64 @@ class ChatViewModel(
     }
 
     private fun askInternal(question: String?, uiSubmission: UiSubmission?) {
-        // Prevent concurrent requests
-        if (_state.value.isLoading) return
-
-        // Capture files before launching coroutine to avoid race with files being cleared
-        val files = _state.value.files
-
+        if (_state.value.isLoading || selected() in turns || selected() == _state.value.pendingConversationDeletion) return
+        val files = if (question == null) persistentListOf() else _state.value.files
+        val interactive = _state.value.isInteractiveMode
         val (strippedQuestion, activeSkillId) = parseSkillInvocation(question)
-
-        currentJob = viewModelScope.launch(backgroundDispatcher) {
-            _state.update {
-                it.copy(
-                    isLoading = true,
-                    error = null,
-                    showFreeProviderSuggestions = false,
-                    files = persistentListOf(),
-                )
-            }
-            // Android 17+ blocks LAN traffic without the local network permission — without
-            // asking first, requests to self-hosted servers silently never leave the device.
-            if (!ensureLocalNetworkPermission()) {
-                _state.update {
-                    it.copy(
-                        error = UiError.Resource(Res.string.error_local_network_permission),
-                        showFreeProviderSuggestions = false,
-                        isLoading = false,
-                    )
-                }
-                return@launch
-            }
+        val root = dataRepository as? RemoteDataRepository
+        val child = root?.forkTurn()
+        val repo = child ?: dataRepository
+        val id = selected()
+        if (id.isNotEmpty()) textDrafts.remove("")
+        val label = repo.savedConversations.value.find { it.id == id }?.title?.takeIf { it.isNotBlank() }
+            ?: question?.take(32).orEmpty().ifBlank { "新对话" }
+        val turn = Turn(repo, label)
+        failures.remove(id)
+        if (question != null) drafts.remove(id)
+        _state.update { it.copy(isLoading = true, error = null, files = if (question == null) it.files else persistentListOf(), showFreeProviderSuggestions = false) }
+        turn.job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             var completion = ""
+            var error: UiError? = null
+            var upsell = false
+            val mirror = if (child != null) launch {
+                combine(child.chatHistory, child.fallbackStatus) { _, _ -> Unit }.collect {
+                    if (turns[id] === turn) root?.showTurn(child)
+                }
+            } else null
             PreviewHooks.begin()
             try {
-                dataRepository.ask(strippedQuestion, files, uiSubmission, activeSkillId)
-
-                // Auto-retry in interactive mode if the response has no valid kai-ui
-                if (_state.value.isInteractiveMode && dataRepository.chatHistory.value.lastOrNull()?.repeatPaused != true) {
-                    retryIfNoValidKaiUi()
+                if (!ensureLocalNetworkPermission()) {
+                    error = UiError.Resource(Res.string.error_local_network_permission)
+                    return@launch
                 }
-
-                completion = if (dataRepository.chatHistory.value.lastOrNull()?.repeatPaused == true) "重复调用，已暂停" else "对话已完成"
-                _state.update {
-                    it.copy(isLoading = false)
+                withContext(backgroundDispatcher) {
+                    repo.ask(strippedQuestion, files, uiSubmission, activeSkillId)
+                    if (interactive && repo.chatHistory.value.lastOrNull()?.repeatPaused != true) retryIfNoValidKaiUi(repo)
                 }
-            } catch (exception: Exception) {
-                completion = if (exception is CancellationException) "" else "对话请求失败"
-                // CancellationException must be re-thrown to properly propagate coroutine cancellation
-                if (exception is CancellationException) throw exception
-
-                val showUpsell = shouldShowFreeProviderSuggestions(
-                    noConfiguredServices = dataRepository.getConfiguredServiceInstances().isEmpty(),
-                    exception = exception,
-                )
-                _state.update {
-                    it.copy(
-                        error = exception.toUiError(),
-                        showFreeProviderSuggestions = showUpsell,
-                        isLoading = false,
-                    )
-                }
+                completion = if (repo.chatHistory.value.lastOrNull()?.repeatPaused == true) "重复调用，已暂停" else "对话已完成"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                completion = "对话请求失败"
+                error = e.toUiError()
+                upsell = shouldShowFreeProviderSuggestions(noConfiguredServices = repo.getConfiguredServiceInstances().isEmpty(), exception = e)
             } finally {
+                mirror?.cancel()
+                if (child != null) root?.showTurn(child)
+                turns.remove(id)
+                error?.let { failures[id] = it }
+                if (selected() == id) {
+                    _state.update { it.copy(isLoading = false, error = error, showFreeProviderSuggestions = upsell) }
+                } else if (completion.isNotEmpty()) {
+                    _state.update { it.copy(unseenIds = it.unseenIds + id) }
+                }
+                publish()
                 PreviewHooks.finish(completion)
             }
         }
+        turns[id] = turn
+        publish()
+        turn.job.start()
     }
 
     /**
@@ -290,7 +313,7 @@ class ChatViewModel(
         return localNetworkPermissionController.requestPermission()
     }
 
-    private suspend fun retryIfNoValidKaiUi(maxRetries: Int = 2) {
+    private suspend fun retryIfNoValidKaiUi(dataRepository: DataRepository, maxRetries: Int = 2) {
         repeat(maxRetries) {
             currentCoroutineContext().ensureActive()
             val lastAssistant = dataRepository.chatHistory.value.lastRenderedAssistant() ?: return
@@ -314,6 +337,7 @@ class ChatViewModel(
     }
 
     private fun clearHistory() {
+        if (selected() in turns) return
         dataRepository.clearHistory()
         _state.update {
             it.copy(error = null, showFreeProviderSuggestions = false)
@@ -384,11 +408,7 @@ class ChatViewModel(
     }
 
     private fun cancel() {
-        currentJob?.cancel()
-        currentJob = null
-        _state.update {
-            it.copy(isLoading = false)
-        }
+        turns[selected()]?.job?.cancel()
     }
 
     private fun selectService(instanceId: String) {
@@ -444,6 +464,7 @@ class ChatViewModel(
     }
 
     private fun regenerate() {
+        if (selected() in turns) return
         dataRepository.regenerate()
         ask(null)
     }
@@ -454,24 +475,24 @@ class ChatViewModel(
     }
 
     private fun loadConversation(id: String) {
-        currentJob?.cancel()
-        currentJob = null
         val conversation = dataRepository.savedConversations.value.find { it.id == id }
-        val isInteractive = conversation?.type == Conversation.TYPE_INTERACTIVE
-        dataRepository.setInteractiveMode(isInteractive)
-        dataRepository.loadConversation(id)
-        _state.update {
-            it.copy(
-                error = null,
-                showFreeProviderSuggestions = false,
-                isInteractiveMode = isInteractive,
-                isLoading = false,
-                composerPrefill = null,
-            )
-        }
+        val child = turns[id]?.repo as? RemoteDataRepository
+        if (id == _state.value.pendingConversationDeletion || (conversation == null && child == null)) return
+        leave()
+        val interactive = child?.isInteractiveModeActive() ?: (conversation?.type == Conversation.TYPE_INTERACTIVE)
+        dataRepository.setInteractiveMode(interactive)
+        if (child != null) (dataRepository as RemoteDataRepository).focusTurn(child)
+        else dataRepository.loadConversation(id)
+        _state.update { it.copy(error = failures[id], showFreeProviderSuggestions = false,
+            isInteractiveMode = interactive, isLoading = id in turns, files = drafts[id] ?: persistentListOf(),
+            composerPrefill = null, unseenIds = it.unseenIds - id, fallbackStatus = child?.fallbackStatus?.value) }
     }
 
     private fun deleteConversation(id: String) {
+        if (id in turns) return
+        drafts.remove(id)
+        failures.remove(id)
+        textDrafts.remove(id)
         commitPendingConversationDeletion()
         _state.update { it.copy(pendingConversationDeletion = id) }
         pendingConversationDeleteJob = viewModelScope.launch(backgroundDispatcher) {
@@ -525,8 +546,7 @@ class ChatViewModel(
     }
 
     private fun startNewChat(composerPrefill: String? = null) {
-        currentJob?.cancel()
-        currentJob = null
+        leave()
         dataRepository.startNewChat()
         dataRepository.setInteractiveMode(false)
         _state.update {
@@ -535,6 +555,7 @@ class ChatViewModel(
                 showFreeProviderSuggestions = false,
                 isInteractiveMode = false,
                 isLoading = false,
+                files = persistentListOf(), fallbackStatus = null,
                 composerPrefill = composerPrefill,
             )
         }
@@ -545,31 +566,12 @@ class ChatViewModel(
     }
 
     private fun enterInteractiveMode() {
-        dataRepository.startNewChat()
+        startNewChat()
         dataRepository.setInteractiveMode(true)
-        _state.update {
-            it.copy(
-                isInteractiveMode = true,
-                error = null,
-                showFreeProviderSuggestions = false,
-            )
-        }
+        _state.update { it.copy(isInteractiveMode = true) }
     }
 
-    private fun exitInteractiveMode() {
-        currentJob?.cancel()
-        currentJob = null
-        dataRepository.startNewChat()
-        dataRepository.setInteractiveMode(false)
-        _state.update {
-            it.copy(
-                isInteractiveMode = false,
-                isLoading = false,
-                error = null,
-                showFreeProviderSuggestions = false,
-            )
-        }
-    }
+    private fun exitInteractiveMode() = startNewChat()
 
     private fun resubmit(messageId: String, event: String, data: Map<String, String>) {
         if (_state.value.isLoading) return
@@ -578,6 +580,7 @@ class ChatViewModel(
     }
 
     private fun goBackInteractiveMode() {
+        if (selected() in turns) return
         val userCount = dataRepository.chatHistory.value.count { it.role == History.Role.USER }
         if (userCount <= 1) {
             // Go back to initial prompt — clear history but stay in interactive mode

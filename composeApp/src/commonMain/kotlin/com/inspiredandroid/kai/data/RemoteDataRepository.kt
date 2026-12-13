@@ -199,6 +199,35 @@ class RemoteDataRepository(
     private val localInferenceEngine: LocalInferenceEngine? = null,
 ) : DataRepository {
 
+    // A turn owns its transcript and fallback state. Only the UI repository selects a chat.
+    private var turnOrder: List<FallbackEntry>? = null
+    private var turnModels: Map<String, String> = emptyMap()
+    internal fun forkTurn(): RemoteDataRepository {
+        val id = currentConversationId.value ?: Uuid.random().toString().also { setCurrentConversationId(it) }
+        val order = getOrderedFallbackEntries()
+        return RemoteDataRepository(
+            requests, appSettings, conversationStorage, toolExecutor, memoryStore, taskStore, heartbeatManager, emailStore, emailPoller, smsStore, smsPoller, smsReader, smsPermissionController, smsSendPermissionController, smsSender, smsDraftStore, notificationStore, notificationListenerController, mcpServerManager, skillManager, sandboxController, localInferenceEngine,
+        ).also { child ->
+            child._currentConversationId.value = id
+            child.chatHistory.value = chatHistory.value
+            child.interactiveModeFlag = interactiveModeFlag
+            child.turnOrder = order
+            child.turnModels = order.associate { it.instanceId to instanceCredentials(it.instanceId, it.service).modelId }
+        }
+    }
+
+    internal fun focusTurn(child: RemoteDataRepository) {
+        setCurrentConversationId(child.currentConversationId.value)
+        showTurn(child)
+    }
+
+    internal fun showTurn(child: RemoteDataRepository) {
+        if (currentConversationId.value == child.currentConversationId.value) {
+            chatHistory.value = child.chatHistory.value
+            _fallbackStatus.value = child.fallbackStatus.value
+        }
+    }
+
     private val prettyJson = Json { prettyPrint = true }
 
     /**
@@ -229,7 +258,7 @@ class RemoteDataRepository(
     /** Build credentials from per-instance settings */
     private fun instanceCredentials(instanceId: String, service: Service): ServiceCredentials = ServiceCredentials(
         apiKey = appSettings.getInstanceApiKey(instanceId),
-        modelId = if (service == Service.Free) {
+        modelId = turnModels[instanceId] ?: if (service == Service.Free) {
             appSettings.getFreeMode().modelId
         } else {
             appSettings.getInstanceEffectiveModelId(instanceId).ifEmpty { appSettings.getSelectedModelId(service) }
@@ -819,6 +848,7 @@ class RemoteDataRepository(
     private data class FallbackEntry(val instanceId: String, val service: Service)
 
     private fun getOrderedFallbackEntries(): List<FallbackEntry> {
+        turnOrder?.let { return it }
         val instances = getConfiguredServiceInstances()
         val entries = instances.map { FallbackEntry(instanceId = it.instanceId, service = Service.fromId(it.serviceId)) }
             .filter { it.service != Service.Free }
@@ -985,6 +1015,7 @@ class RemoteDataRepository(
             }
         }
 
+        if (turnOrder != null && question != null) saveCurrentConversation()
         compactHistoryIfNeeded()
 
         val messages = chatHistory.value
@@ -1669,6 +1700,7 @@ class RemoteDataRepository(
     }
 
     override fun currentService(): Service {
+        turnOrder?.firstOrNull()?.let { return it.service }
         if (appSettings.isFreeServicePrimary()) return Service.Free
         val instances = getConfiguredServiceInstances()
         return instances.firstOrNull()?.let { Service.fromId(it.serviceId) } ?: Service.Free
@@ -1676,12 +1708,14 @@ class RemoteDataRepository(
 
     /** Model id of the active (first configured, non-Free) instance, or "" when none. */
     private fun currentModelId(): String {
+        turnOrder?.firstOrNull()?.let { return turnModels[it.instanceId].orEmpty() }
         val instance = getConfiguredServiceInstances().firstOrNull() ?: return ""
         val service = Service.fromId(instance.serviceId)
         return appSettings.getInstanceEffectiveModelId(instance.instanceId).ifEmpty { appSettings.getSelectedModelId(service) }
     }
 
     private fun setCurrentConversationId(id: String?) {
+        _fallbackStatus.value = null
         _currentConversationId.value = id
         appSettings.setCurrentConversationId(id)
     }
@@ -1903,7 +1937,7 @@ class RemoteDataRepository(
         // On-device services store the active model ID per-instance, not globally, so
         // `getSelectedModelId` comes back blank for LiteRT. Fall back to the first
         // configured on-device instance's model ID in that case.
-        val modelId = appSettings.getSelectedModelId(service).ifBlank {
+        val modelId = (if (turnOrder != null) currentModelId() else appSettings.getSelectedModelId(service)).ifBlank {
             if (service.isOnDevice) {
                 getConfiguredServiceInstances()
                     .firstOrNull { Service.fromId(it.serviceId).isOnDevice }

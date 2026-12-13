@@ -229,8 +229,8 @@ private fun InteractiveModeScreen(
         if (hasAssistantResponse) inputExpanded = false
     }
     val showFullInput = inputExpanded && !uiState.isLoading
-    var questionInputText by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue(""))
+    var questionInputText by remember(uiState.actions, uiState.currentConversationId) {
+        uiState.actions.draftFor?.invoke(uiState.currentConversationId.orEmpty()) ?: mutableStateOf(TextFieldValue(""))
     }
 
     Box(
@@ -513,8 +513,8 @@ private fun ChatModeScreen(
     var isSandboxOpen by rememberSaveable { mutableStateOf(initialSandboxOpen) }
     // Hoisted here so the draft survives toggling the sandbox/terminal view, which
     // removes QuestionInput from composition and would otherwise drop the text.
-    var questionInputText by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue(""))
+    var questionInputText by remember(uiState.actions, uiState.currentConversationId) {
+        uiState.actions.draftFor?.invoke(uiState.currentConversationId.orEmpty()) ?: mutableStateOf(TextFieldValue(""))
     }
     val keyboardController = LocalSoftwareKeyboardController.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -567,7 +567,7 @@ private fun ChatModeScreen(
                 isSpeechOutputEnabled = uiState.isSpeechOutputEnabled,
                 isSpeaking = uiState.isSpeaking,
                 actions = uiState.actions,
-                isChatHistoryEmpty = uiState.history.isEmpty(),
+                isChatHistoryEmpty = uiState.history.isEmpty() && !uiState.isLoading,
                 hasSavedConversations = filteredConversations.any { it.id != uiState.currentConversationId },
                 onNavigateToSettings = onNavigateToSettings,
                 isSandboxAvailable = isSandboxAvailable,
@@ -1000,6 +1000,17 @@ private fun ChatModeScreen(
                     !status.sandboxReady
                 } else {
                     needsSandbox && previewSandboxState?.sandboxReady != true
+                }
+                if (!uiState.isLoading && uiState.history.lastOrNull()?.role == History.Role.USER && uiState.error == null) {
+                    var confirm by remember(uiState.currentConversationId) { mutableStateOf(false) }
+                    androidx.compose.material3.TextButton(onClick = { confirm = true }) { Text("未收到完整回复 · 重新请求") }
+                    if (confirm) androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { confirm = false },
+                        title = { Text("重新发送上次请求？") },
+                        text = { Text("将使用当前模型和已保存的消息重新请求，可能重复计费或执行工具。请先核对已完成的操作。") },
+                        confirmButton = { androidx.compose.material3.TextButton(onClick = { confirm = false; uiState.actions.retry() }) { Text("重新请求") } },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = false }) { Text("取消") } },
+                    )
                 }
                 QuestionInput(
                     contextRing = {
