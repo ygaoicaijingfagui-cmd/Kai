@@ -378,6 +378,8 @@
     <string name="sandbox_packages_upgrade_count">已升级 %1$s 个软件包</string>
     <string name="sandbox_packages_up_to_date">所有软件包都是最新的</string>
     <string name="sandbox_content_description">打开 Linux 沙盒</string>
+    <string name="terminal_enter_fullscreen">全屏显示终端</string>
+    <string name="terminal_restore_split">恢复终端与聊天分屏</string>
     <string name="sandbox_files_save_success">已保存</string>
     <string name="sandbox_files_save_failed">保存失败</string>
     <string name="sandbox_files_open_failed">无法在外部打开</string>

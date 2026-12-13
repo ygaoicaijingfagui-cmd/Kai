@@ -512,6 +512,9 @@ private fun ChatModeScreen(
     var showHistorySheet by remember { mutableStateOf(false) }
     var pane by rememberSaveable { mutableStateOf(if (initialSandboxOpen) TerminalPane.Full else TerminalPane.Closed) }
     val isSandboxOpen = pane != TerminalPane.Closed
+    val sandboxViewModel = if (isSandboxOpen && !LocalInspectionMode.current) koinViewModel<SandboxViewModel>() else null
+    val sandboxState = sandboxViewModel?.state?.collectAsStateWithLifecycle()?.value ?: previewSandboxState ?: SandboxUiState()
+    val visiblePane = if (isSandboxOpen && !sandboxState.sandboxReady) TerminalPane.Full else pane
     fun revealChat() {
         if (pane == TerminalPane.Full) pane = TerminalPane.Split
     }
@@ -564,6 +567,35 @@ private fun ChatModeScreen(
         }
     }
 
+    // Restoring the chat after fullscreen must not replay speech or reset its scroll position.
+    val listState = rememberLazyListState()
+    val componentScope = rememberCoroutineScope()
+    if (uiState.history.isNotEmpty()) {
+        LaunchedEffect(uiState.history.size) {
+            // Capture history at effect start to prevent race conditions
+            val history = uiState.history
+            if (history.isNotEmpty()) {
+                listState.requestScrollToItem(history.lastIndex)
+                val lastMessage = history.last()
+                if (uiState.isSpeechOutputEnabled && lastMessage.role == History.Role.ASSISTANT) {
+                    componentScope.launch(getBackgroundDispatcher()) {
+                        textToSpeech?.stop()
+                        uiState.actions.setIsSpeaking(true, lastMessage.id)
+                        try {
+                            textToSpeech?.say(lastMessage.content.toSpeakableText())
+                        } catch (_: TextToSpeechSynthesisInterruptedError) {
+                            // Speech was interrupted by user
+                        } catch (_: Exception) {
+                            // Handle TTS errors gracefully (service failure, audio issues, etc.)
+                        } finally {
+                            uiState.actions.setIsSpeaking(false, lastMessage.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).navigationBarsPadding().statusBarsPadding().imePadding()) {
         Column(Modifier.fillMaxSize()) {
             TopBar(
@@ -578,6 +610,10 @@ private fun ChatModeScreen(
                 isSandboxOpen = isSandboxOpen,
                 isShellExecuting = isShellExecuting,
                 onToggleSandbox = { pane = if (isSandboxOpen) TerminalPane.Closed else TerminalPane.Split },
+                terminalFullscreen = visiblePane == TerminalPane.Full,
+                onToggleTerminalLayout = if (isSandboxOpen && sandboxState.sandboxReady) {
+                    { pane = if (pane == TerminalPane.Split) TerminalPane.Full else TerminalPane.Split }
+                } else null,
                 onShowHistory = {
                     keyboardController?.hide()
                     showHistorySheet = true
@@ -614,18 +650,17 @@ private fun ChatModeScreen(
                 )
             }
 
-            val sandboxViewModel = if (isSandboxOpen && !LocalInspectionMode.current) koinViewModel<SandboxViewModel>() else null
-            val sandboxState = sandboxViewModel?.state?.collectAsStateWithLifecycle()?.value ?: previewSandboxState ?: SandboxUiState()
             TerminalWorkspace(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                pane = if (isSandboxOpen && !sandboxState.sandboxReady) TerminalPane.Full else pane,
-                standalone = {
+                pane = visiblePane,
+                terminal = {
                     SandboxTabsContent(
                         sandboxState = sandboxState,
+                        split = visiblePane == TerminalPane.Split,
                         onSetupSandbox = { sandboxViewModel?.onSetupSandbox() },
                         onCancelSandbox = { sandboxViewModel?.onCancelSandbox() },
                         previewLines = previewSandboxLines,
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = if (visiblePane == TerminalPane.Split) 0.dp else 16.dp),
                     )
                 },
             ) {
@@ -687,33 +722,6 @@ private fun ChatModeScreen(
                                 onOpenKaiBuild = onOpenKaiBuild,
                             )
                         } else {
-                            val listState = rememberLazyListState()
-                            val componentScope = rememberCoroutineScope()
-
-                            LaunchedEffect(uiState.history.size) {
-                                // Capture history at effect start to prevent race conditions
-                                val history = uiState.history
-                                if (history.isNotEmpty()) {
-                                    listState.requestScrollToItem(history.lastIndex)
-                                    val lastMessage = history.last()
-                                    if (uiState.isSpeechOutputEnabled && lastMessage.role == History.Role.ASSISTANT) {
-                                        componentScope.launch(getBackgroundDispatcher()) {
-                                            textToSpeech?.stop()
-                                            uiState.actions.setIsSpeaking(true, lastMessage.id)
-                                            try {
-                                                textToSpeech?.say(lastMessage.content.toSpeakableText())
-                                            } catch (_: TextToSpeechSynthesisInterruptedError) {
-                                                // Speech was interrupted by user
-                                            } catch (_: Exception) {
-                                                // Handle TTS errors gracefully (service failure, audio issues, etc.)
-                                            } finally {
-                                                uiState.actions.setIsSpeaking(false, lastMessage.id)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
                             val lastAssistantId = remember(uiState.history) { uiState.history.lastRenderedAssistant()?.id }
                             // Pair every user submission with its originating assistant so the kai-ui
                             // renders once (on the assistant side) with a frozen snapshot — never as a

@@ -20,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +59,7 @@ internal enum class SandboxSubTab { Terminal, Files, Packages }
 @Composable
 internal fun SandboxTabsContent(
     sandboxState: SandboxUiState,
+    split: Boolean,
     onSetupSandbox: () -> Unit = {},
     onCancelSandbox: () -> Unit = {},
     previewLines: ImmutableList<TerminalLine> = persistentListOf(),
@@ -69,15 +71,19 @@ internal fun SandboxTabsContent(
         val sandboxController: SandboxController? = if (!isPreview) koinInject() else null
         val sessionViewModel: SandboxSessionViewModel? = if (!isPreview) koinViewModel() else null
         var localSubTab by remember { mutableStateOf(SandboxSubTab.Terminal) }
-        val subTab = sessionViewModel?.selectedTab?.collectAsStateWithLifecycle()?.value ?: localSubTab
+        val selectedTab = sessionViewModel?.selectedTab?.collectAsStateWithLifecycle()?.value ?: localSubTab
         val onSelectTab: (SandboxSubTab) -> Unit = sessionViewModel?.let { vm ->
             { vm.selectTab(it) }
         } ?: { localSubTab = it }
+        val subTab = if (split) SandboxSubTab.Terminal else selectedTab
+        LaunchedEffect(split) {
+            if (split && selectedTab != SandboxSubTab.Terminal) onSelectTab(SandboxSubTab.Terminal)
+        }
         Column(
             modifier = modifier,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SandboxSubTabSelector(currentTab = subTab, onSelectTab = onSelectTab)
+            if (!split) SandboxSubTabSelector(currentTab = subTab, onSelectTab = onSelectTab)
 
             Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 when (subTab) {
@@ -87,8 +93,8 @@ internal fun SandboxTabsContent(
                         }
                         Surface(
                             modifier = Modifier.fillMaxWidth()
-                                .padding(bottom = 6.dp).weight(1f),
-                            shape = RoundedCornerShape(12.dp),
+                                .padding(bottom = if (split) 0.dp else 6.dp).weight(1f),
+                            shape = RoundedCornerShape(if (split) 0.dp else 12.dp),
                             color = TerminalDarkBg,
                             tonalElevation = 2.dp,
                         ) {
@@ -96,6 +102,7 @@ internal fun SandboxTabsContent(
                                 sandboxController = sandboxController,
                                 modifier = Modifier.fillMaxSize(),
                                 darkBackground = true,
+                                autoFocus = !split,
                                 initialLines = previewLines,
                                 sessionViewModel = sessionViewModel,
                             )

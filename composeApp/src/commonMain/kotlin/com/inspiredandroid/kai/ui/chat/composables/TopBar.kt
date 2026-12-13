@@ -3,13 +3,16 @@ package com.inspiredandroid.kai.ui.chat.composables
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -33,6 +36,8 @@ import kai.composeapp.generated.resources.ic_volume_up
 import kai.composeapp.generated.resources.new_chat_content_description
 import kai.composeapp.generated.resources.sandbox_content_description
 import kai.composeapp.generated.resources.settings_content_description
+import kai.composeapp.generated.resources.terminal_enter_fullscreen
+import kai.composeapp.generated.resources.terminal_restore_split
 import kai.composeapp.generated.resources.toggle_speech_output_content_description
 import nl.marc_apps.tts.TextToSpeechInstance
 import org.jetbrains.compose.resources.stringResource
@@ -51,6 +56,8 @@ internal fun TopBar(
     isSandboxOpen: Boolean,
     isShellExecuting: Boolean,
     onToggleSandbox: () -> Unit,
+    terminalFullscreen: Boolean,
+    onToggleTerminalLayout: (() -> Unit)?,
     onShowHistory: () -> Unit,
     navigationTabBar: (@Composable () -> Unit)? = null,
 ) {
@@ -59,7 +66,7 @@ internal fun TopBar(
             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp),
         ) {
             Row(modifier = Modifier.align(Alignment.CenterStart)) {
-                LeadingButtons(textToSpeech, isSpeechOutputEnabled, isSpeaking, actions, isChatHistoryEmpty, hasSavedConversations, onShowHistory, isSandboxAvailable, isSandboxOpen, isShellExecuting, onToggleSandbox)
+                LeadingButtons(textToSpeech, isSpeechOutputEnabled, isSpeaking, actions, isChatHistoryEmpty, hasSavedConversations, onShowHistory, isSandboxAvailable, isSandboxOpen, isShellExecuting, onToggleSandbox, terminalFullscreen, onToggleTerminalLayout)
             }
             Box(modifier = Modifier.align(Alignment.Center)) {
                 navigationTabBar()
@@ -73,8 +80,10 @@ internal fun TopBar(
         }
     } else {
         Row {
-            LeadingButtons(textToSpeech, isSpeechOutputEnabled, isSpeaking, actions, isChatHistoryEmpty, hasSavedConversations, onShowHistory, isSandboxAvailable, isSandboxOpen, isShellExecuting, onToggleSandbox)
-            Spacer(Modifier.weight(1f))
+            // On narrow screens keep terminal controls reachable without squeezing out settings.
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState(), reverseScrolling = true)) {
+                LeadingButtons(textToSpeech, isSpeechOutputEnabled, isSpeaking, actions, isChatHistoryEmpty, hasSavedConversations, onShowHistory, isSandboxAvailable, isSandboxOpen, isShellExecuting, onToggleSandbox, terminalFullscreen, onToggleTerminalLayout)
+            }
             if (!androidx.compose.ui.platform.LocalInspectionMode.current) com.inspiredandroid.kai.ui.chat.TextTaskCenter(actions)
             if (textToSpeech != null) {
                 SpeechToggleButton(textToSpeech, isSpeechOutputEnabled, isSpeaking, actions)
@@ -106,6 +115,8 @@ private fun LeadingButtons(
     isSandboxOpen: Boolean,
     isShellExecuting: Boolean,
     onToggleSandbox: () -> Unit,
+    terminalFullscreen: Boolean,
+    onToggleTerminalLayout: (() -> Unit)?,
 ) {
     if (hasSavedConversations) {
         IconButton(
@@ -170,6 +181,17 @@ private fun LeadingButtons(
                     MaterialTheme.colorScheme.onBackground
                 },
             )
+        }
+        if (isSandboxOpen && onToggleTerminalLayout != null) {
+            IconButton(onClick = onToggleTerminalLayout, modifier = Modifier.handCursor()) {
+                Icon(
+                    imageVector = if (terminalFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                    contentDescription = stringResource(
+                        if (terminalFullscreen) Res.string.terminal_restore_split else Res.string.terminal_enter_fullscreen,
+                    ),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
     }
 }

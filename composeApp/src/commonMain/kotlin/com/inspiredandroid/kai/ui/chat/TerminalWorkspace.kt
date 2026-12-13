@@ -9,14 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
-import com.inspiredandroid.kai.SandboxController
 import com.inspiredandroid.kai.data.AppSettings
-import com.inspiredandroid.kai.ui.sandbox.SandboxSessionViewModel
-import com.inspiredandroid.kai.ui.sandbox.SessionChipRow
-import com.inspiredandroid.kai.ui.settings.TerminalContent
-import com.inspiredandroid.kai.ui.settings.TerminalDarkBg
 import org.koin.compose.koinInject
-import org.koin.compose.viewmodel.koinViewModel
 
 internal enum class TerminalPane { Closed, Split, Full }
 private const val RatioKey = "terminal_split_ratio"
@@ -25,7 +19,7 @@ private const val RatioKey = "terminal_split_ratio"
 internal fun TerminalWorkspace(
     modifier: Modifier,
     pane: TerminalPane,
-    standalone: @Composable () -> Unit,
+    terminal: @Composable () -> Unit,
     chat: @Composable ColumnScope.() -> Unit,
 ) {
     val settings = if (!LocalInspectionMode.current && pane != TerminalPane.Closed) koinInject<AppSettings>().settings else null
@@ -41,20 +35,11 @@ internal fun TerminalWorkspace(
         Column(Modifier.fillMaxSize()) {
             for (slot in 0..2) key(slot) {
                 when (slot) {
-                    0 -> if (split) {
-                        val vm = koinViewModel<SandboxSessionViewModel>()
-                        Column(Modifier.fillMaxWidth().weight(share).clipToBounds()) {
-                            SessionChipRow(vm)
-                            TerminalContent(
-                                sandboxController = koinInject<SandboxController>(),
-                                sessionViewModel = vm,
-                                darkBackground = true,
-                                autoFocus = false,
-                                modifier = Modifier.weight(1f).fillMaxWidth().background(TerminalDarkBg),
-                            )
+                    // Keep the PTY and its coroutine attached while only the pane height changes.
+                    0 -> if (pane != TerminalPane.Closed) {
+                        Box(Modifier.fillMaxWidth().weight(if (split) share else 1f).clipToBounds()) {
+                            terminal()
                         }
-                    } else if (pane == TerminalPane.Full) {
-                        Box(Modifier.weight(1f)) { standalone() }
                     }
                     1 -> if (split) {
                         val drag = rememberDraggableState { dy ->
