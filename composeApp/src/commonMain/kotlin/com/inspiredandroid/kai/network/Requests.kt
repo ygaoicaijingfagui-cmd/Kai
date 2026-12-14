@@ -4,7 +4,9 @@ package com.inspiredandroid.kai.network
 
 import com.inspiredandroid.kai.Version
 import com.inspiredandroid.kai.currentPlatform
+import com.inspiredandroid.kai.data.ApiProtocol
 import com.inspiredandroid.kai.data.Service
+import com.inspiredandroid.kai.data.responsesEndpointFor
 import com.inspiredandroid.kai.httpClient
 import com.inspiredandroid.kai.isDebugBuild
 import com.inspiredandroid.kai.network.dtos.anthropic.AnthropicChatRequestDto
@@ -61,6 +63,8 @@ data class ServiceCredentials(
     val apiKey: String = "",
     val modelId: String = "",
     val baseUrl: String = "",
+    /** Per-instance wire protocol; [ApiProtocol.AUTO] keeps the historical routing. */
+    val apiProtocol: ApiProtocol = ApiProtocol.AUTO,
 )
 
 /** Applies a per-request override of the client-wide timeouts, when the caller supplied one. */
@@ -306,7 +310,7 @@ class Requests {
         requestTimeoutMs: Long? = null,
     ): Result<OpenAIResponsesResponseDto> = try {
         val apiKey = getApiKeyOrThrow(service, credentials)
-        val responsesUrl = service.responsesUrl
+        val responsesUrl = responsesEndpointFor(service)
             ?: throw OpenAICompatibleGenericException("Responses URL not configured for ${service.displayName}")
         val url = resolveUrl(service, credentials, responsesUrl)
         val response: HttpResponse =

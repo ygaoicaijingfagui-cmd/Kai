@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.inspiredandroid.kai.DaemonController
 import com.inspiredandroid.kai.Platform
 import com.inspiredandroid.kai.currentPlatform
+import com.inspiredandroid.kai.data.ApiProtocol
 import com.inspiredandroid.kai.data.DataRepository
 import com.inspiredandroid.kai.data.ImportSection
 import com.inspiredandroid.kai.data.Service
@@ -149,6 +150,7 @@ class SettingsViewModel(
         onExpandService = ::onExpandService,
         onChangeApiKey = ::onChangeApiKey,
         onChangeBaseUrl = ::onChangeBaseUrl,
+        onChangeApiProtocol = ::onChangeApiProtocol,
         onSelectModel = ::onSelectModel,
         onToggleUseCustomModel = ::onToggleUseCustomModel,
         onChangeCustomModelId = ::onChangeCustomModelId,
@@ -321,6 +323,7 @@ class SettingsViewModel(
             service = service,
             apiKey = dataRepository.getInstanceApiKey(instance.instanceId),
             baseUrl = dataRepository.getInstanceBaseUrl(instance.instanceId, service),
+            apiProtocol = dataRepository.getInstanceApiProtocol(instance.instanceId),
             selectedModel = models.firstOrNull { it.isSelected },
             models = models.toImmutableList(),
             useCustomModel = dataRepository.getInstanceUseCustomModel(instance.instanceId),
@@ -433,6 +436,19 @@ class SettingsViewModel(
             )
         }
         checkConnectionDebounced(instanceId, entry.service)
+    }
+
+    private fun onChangeApiProtocol(instanceId: String, protocol: ApiProtocol) {
+        if (_state.value.configuredServices.none { it.instanceId == instanceId }) return
+        dataRepository.updateInstanceApiProtocol(instanceId, protocol)
+        // A protocol change does not change the model list or validate the chat endpoint.
+        _state.update { state ->
+            state.copy(
+                configuredServices = state.configuredServices.map { entry ->
+                    if (entry.instanceId == instanceId) entry.copy(apiProtocol = protocol) else entry
+                }.toImmutableList(),
+            )
+        }
     }
 
     private fun onChangeBaseUrl(instanceId: String, baseUrl: String) {

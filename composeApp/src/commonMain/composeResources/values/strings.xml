@@ -34,6 +34,11 @@
     <string name="settings_business_partnerships">Business Partnerships</string>
     <string name="settings_business_partnerships_description">Want to feature your company logo or discuss a strategic partnership?</string>
     <string name="settings_contact_sponsorship">Contact for Strategic Sponsorship</string>
+    <string name="settings_api_protocol_label">API protocol</string>
+    <string name="settings_api_protocol_auto">Auto</string>
+    <string name="settings_api_protocol_chat">Chat Completions</string>
+    <string name="settings_api_protocol_responses">Responses</string>
+    <string name="settings_api_protocol_hint">Auto keeps the built-in routing. Pick Responses only for sites that serve /v1/responses.</string>
     <string name="settings_base_url_label">Server URL</string>
     <string name="settings_status_checking">Checking connection...</string>
     <string name="settings_status_connected">Connected</string>

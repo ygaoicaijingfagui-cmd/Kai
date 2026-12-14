@@ -1,6 +1,7 @@
 package com.inspiredandroid.kai.ui.settings
 
 import androidx.compose.runtime.Immutable
+import com.inspiredandroid.kai.data.ApiProtocol
 import com.inspiredandroid.kai.data.ImportSection
 import com.inspiredandroid.kai.data.Service
 import com.inspiredandroid.kai.data.ThemeMode
@@ -17,6 +18,7 @@ data class SettingsActions(
     val onExpandService: (String?) -> Unit,
     val onChangeApiKey: (String, String) -> Unit,
     val onChangeBaseUrl: (String, String) -> Unit,
+    val onChangeApiProtocol: (String, ApiProtocol) -> Unit,
     val onSelectModel: (String, String) -> Unit,
     val onToggleUseCustomModel: (String, Boolean) -> Unit,
     val onChangeCustomModelId: (String, String) -> Unit,
@@ -81,6 +83,7 @@ data class SettingsActions(
             onExpandService = {},
             onChangeApiKey = { _, _ -> },
             onChangeBaseUrl = { _, _ -> },
+            onChangeApiProtocol = { _, _ -> },
             onSelectModel = { _, _ -> },
             onToggleUseCustomModel = { _, _ -> },
             onChangeCustomModelId = { _, _ -> },

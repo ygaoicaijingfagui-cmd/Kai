@@ -124,12 +124,20 @@ fun AppSettings.setInstanceBaseUrl(instanceId: String, baseUrl: String) {
     settings.putString("instance_${instanceId}_base_url", baseUrl)
 }
 
+fun AppSettings.getInstanceApiProtocol(instanceId: String): ApiProtocol =
+    ApiProtocol.fromKey(settings.getString("instance_${instanceId}_api_protocol", ApiProtocol.AUTO.key))
+
+fun AppSettings.setInstanceApiProtocol(instanceId: String, protocol: ApiProtocol) {
+    settings.putString("instance_${instanceId}_api_protocol", protocol.key)
+}
+
 fun AppSettings.removeInstanceSettings(instanceId: String) {
     settings.remove("instance_${instanceId}_api_key")
     settings.remove("instance_${instanceId}_model_id")
     settings.remove("instance_${instanceId}_base_url")
     settings.remove("instance_${instanceId}_use_custom_model")
     settings.remove("instance_${instanceId}_custom_model_id")
+    settings.remove("instance_${instanceId}_api_protocol")
 }
 
 fun AppSettings.generateInstanceId(serviceId: String): String {

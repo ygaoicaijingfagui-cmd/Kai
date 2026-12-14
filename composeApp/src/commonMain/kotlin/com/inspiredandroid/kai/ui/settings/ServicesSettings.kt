@@ -68,7 +68,10 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.inspiredandroid.kai.data.ApiProtocol
 import com.inspiredandroid.kai.data.Service
+import com.inspiredandroid.kai.data.requiresResponsesApi
+import com.inspiredandroid.kai.data.responsesEndpointFor
 import com.inspiredandroid.kai.formatFileSize
 import com.inspiredandroid.kai.inference.DevicePerformance
 import com.inspiredandroid.kai.inference.DownloadError
@@ -78,6 +81,7 @@ import com.inspiredandroid.kai.inference.calculateDevicePerformance
 import com.inspiredandroid.kai.inference.estimateGpuMemoryMb
 import com.inspiredandroid.kai.network.dtos.SponsorsResponseDto
 import com.inspiredandroid.kai.ui.KaiClearableTextField
+import com.inspiredandroid.kai.ui.components.KaiChip
 import com.inspiredandroid.kai.ui.components.KaiSlider
 import com.inspiredandroid.kai.ui.components.VerticalScrollbarForScroll
 import com.inspiredandroid.kai.ui.handCursor
@@ -114,6 +118,11 @@ import kai.composeapp.generated.resources.litert_tool_support
 import kai.composeapp.generated.resources.settings_add_service
 import kai.composeapp.generated.resources.settings_api_key_label
 import kai.composeapp.generated.resources.settings_api_key_optional_label
+import kai.composeapp.generated.resources.settings_api_protocol_auto
+import kai.composeapp.generated.resources.settings_api_protocol_chat
+import kai.composeapp.generated.resources.settings_api_protocol_hint
+import kai.composeapp.generated.resources.settings_api_protocol_label
+import kai.composeapp.generated.resources.settings_api_protocol_responses
 import kai.composeapp.generated.resources.settings_base_url_label
 import kai.composeapp.generated.resources.settings_become_sponsor
 import kai.composeapp.generated.resources.settings_business_partnerships
@@ -146,6 +155,7 @@ import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import sh.calvin.reorderable.ReorderableColumn
@@ -337,6 +347,7 @@ internal fun ServicesContent(uiState: SettingsUiState, actions: SettingsActions)
                     onExpand = { actions.onExpandService(if (uiState.expandedServiceId == entry.instanceId) null else entry.instanceId) },
                     onChangeApiKey = { apiKey -> actions.onChangeApiKey(entry.instanceId, apiKey) },
                     onChangeBaseUrl = { baseUrl -> actions.onChangeBaseUrl(entry.instanceId, baseUrl) },
+                    onSelectApiProtocol = { protocol -> actions.onChangeApiProtocol(entry.instanceId, protocol) },
                     onSelectModel = { modelId -> actions.onSelectModel(entry.instanceId, modelId) },
                     onToggleUseCustomModel = { use -> actions.onToggleUseCustomModel(entry.instanceId, use) },
                     onChangeCustomModelId = { id -> actions.onChangeCustomModelId(entry.instanceId, id) },
@@ -466,6 +477,7 @@ private fun ConfiguredServiceCardContent(
     onExpand: () -> Unit,
     onChangeApiKey: (String) -> Unit,
     onChangeBaseUrl: (String) -> Unit,
+    onSelectApiProtocol: (ApiProtocol) -> Unit,
     onSelectModel: (String) -> Unit,
     onToggleUseCustomModel: (Boolean) -> Unit = {},
     onChangeCustomModelId: (String) -> Unit = {},
@@ -601,6 +613,7 @@ private fun ConfiguredServiceCardContent(
                 } else if (entry.service is Service.OpenAICompatible) {
                     OpenAICompatibleSettings(
                         baseUrl = entry.baseUrl,
+                        apiProtocol = entry.apiProtocol,
                         onChangeBaseUrl = onChangeBaseUrl,
                         apiKey = entry.apiKey,
                         onChangeApiKey = onChangeApiKey,
@@ -626,6 +639,11 @@ private fun ConfiguredServiceCardContent(
                         connectionStatus = entry.connectionStatus,
                         onOpenAppPermissionSettings = onOpenAppPermissionSettings,
                     )
+                }
+
+                if (responsesEndpointFor(entry.service) != null) {
+                    Spacer(Modifier.height(16.dp))
+                    ApiProtocolPicker(protocol = entry.apiProtocol, onChange = onSelectApiProtocol)
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -707,6 +725,7 @@ private fun ServiceSettings(
 @Composable
 private fun OpenAICompatibleSettings(
     baseUrl: String,
+    apiProtocol: ApiProtocol,
     onChangeBaseUrl: (String) -> Unit,
     apiKey: String,
     onChangeApiKey: (String) -> Unit,
@@ -732,8 +751,15 @@ private fun OpenAICompatibleSettings(
         singleLine = true,
     )
     if (baseUrl.isNotBlank()) {
+        val modelId = if (useCustomModel) customModelId else selectedModel?.id.orEmpty()
+        val service = Service.OpenAICompatible
+        val path = if (requiresResponsesApi(service, modelId, baseUrl, apiProtocol)) {
+            requireNotNull(responsesEndpointFor(service))
+        } else {
+            service.chatUrl
+        }
         Text(
-            text = "${Service.normalizeOpenAICompatibleBaseUrl(baseUrl)}${Service.OpenAICompatible.chatUrl}",
+            text = Service.normalizeOpenAICompatibleBaseUrl(baseUrl) + path,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp),
@@ -1301,6 +1327,48 @@ private fun ConnectionStatusIndicator(status: ConnectionStatus, onOpenAppPermiss
             }
         }
     }
+}
+
+@Composable
+private fun ApiProtocolPicker(
+    protocol: ApiProtocol,
+    onChange: (ApiProtocol) -> Unit,
+) {
+    Text(
+        text = stringResource(Res.string.settings_api_protocol_label),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(4.dp))
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ApiProtocol.entries.forEach { option ->
+            KaiChip(
+                selected = option == protocol,
+                onClick = { if (option != protocol) onChange(option) },
+            ) {
+                Text(
+                    text = stringResource(option.labelRes()),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+    Text(
+        text = stringResource(Res.string.settings_api_protocol_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    )
+}
+
+private fun ApiProtocol.labelRes(): StringResource = when (this) {
+    ApiProtocol.AUTO -> Res.string.settings_api_protocol_auto
+    ApiProtocol.CHAT -> Res.string.settings_api_protocol_chat
+    ApiProtocol.RESPONSES -> Res.string.settings_api_protocol_responses
 }
 
 @Composable

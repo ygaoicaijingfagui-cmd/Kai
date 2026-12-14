@@ -47,6 +47,11 @@
     <string name="tool_create_calendar_event_description">在使用者裝置上建立行事曆事件</string>
     <string name="error_openai_compatible_connection">無法連線到伺服器。請確保伺服器正在執行。</string>
     <string name="error_openai_compatible_model_not_found">找不到模型。請選擇其他模型。</string>
+    <string name="settings_api_protocol_label">介面協定</string>
+    <string name="settings_api_protocol_auto">自動</string>
+    <string name="settings_api_protocol_chat">對話補全</string>
+    <string name="settings_api_protocol_responses">回應介面</string>
+    <string name="settings_api_protocol_hint">自動沿用內建判斷。站點只提供 /v1/responses 時選「回應介面」。</string>
     <string name="settings_base_url_label">伺服器 URL</string>
     <string name="settings_status_checking">正在檢查連線...</string>
     <string name="settings_status_connected">已連線</string>

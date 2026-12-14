@@ -39,6 +39,8 @@ interface DataRepository {
     fun updateInstanceApiKey(instanceId: String, apiKey: String)
     fun getInstanceBaseUrl(instanceId: String, service: Service): String
     fun updateInstanceBaseUrl(instanceId: String, baseUrl: String)
+    fun getInstanceApiProtocol(instanceId: String): ApiProtocol
+    fun updateInstanceApiProtocol(instanceId: String, protocol: ApiProtocol)
     fun getInstanceModels(instanceId: String, service: Service): StateFlow<List<SettingsModel>>
     fun updateInstanceSelectedModel(instanceId: String, service: Service, modelId: String)
     fun getInstanceUseCustomModel(instanceId: String): Boolean

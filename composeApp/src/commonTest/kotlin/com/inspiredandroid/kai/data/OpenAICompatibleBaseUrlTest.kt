@@ -22,6 +22,12 @@ class OpenAICompatibleBaseUrlTest {
     }
 
     @Test
+    fun pastedResponsesEndpointIsStrippedToTheBase() {
+        assertEquals("https://relay.example/v1", normalize(" https://relay.example/v1/responses/ "))
+        assertEquals("https://relay.example/api/v1", normalize("https://relay.example/api/v1/Responses"))
+    }
+
+    @Test
     fun blankFallsBackToTheDefault() {
         assertEquals(Service.DEFAULT_OPENAI_COMPATIBLE_BASE_URL, normalize(""))
     }

@@ -1,6 +1,7 @@
 package com.inspiredandroid.kai.ui.settings
 
 import androidx.compose.runtime.Immutable
+import com.inspiredandroid.kai.data.ApiProtocol
 import com.inspiredandroid.kai.data.EmailAccount
 import com.inspiredandroid.kai.data.EmailSyncState
 import com.inspiredandroid.kai.data.HeartbeatLogEntry
@@ -32,6 +33,8 @@ data class ConfiguredServiceEntry(
     val connectionStatus: ConnectionStatus = ConnectionStatus.Unknown,
     val apiKey: String = "",
     val baseUrl: String = "",
+    /** Wire protocol override for this instance; [ApiProtocol.AUTO] keeps default routing. */
+    val apiProtocol: ApiProtocol = ApiProtocol.AUTO,
     val selectedModel: SettingsModel? = null,
     val models: ImmutableList<SettingsModel> = persistentListOf(),
     /** OpenAI-Compatible only: when true, [customModelId] is used for chat instead of [selectedModel]. */

@@ -580,13 +580,19 @@ sealed class Service(
 
         /**
          * Base URL for an OpenAI-Compatible instance, ready for an endpoint path to be appended.
-         * Users often paste the full chat endpoint (`…/v1/chat/completions`); that suffix is dropped
+         * Users may paste a full chat or Responses endpoint. Strip the endpoint suffix
          * so it isn't doubled, and so the models and responses paths resolve against the real base.
          */
         fun normalizeOpenAICompatibleBaseUrl(baseUrl: String): String = baseUrl.ifBlank { DEFAULT_OPENAI_COMPATIBLE_BASE_URL }
             .trim()
             .trimEnd('/')
-            .let { url -> if (url.endsWith(OpenAICompatible.chatUrl, ignoreCase = true)) url.dropLast(OpenAICompatible.chatUrl.length) else url }
+            .let { url ->
+                when {
+                    url.endsWith(OpenAICompatible.chatUrl, ignoreCase = true) -> url.dropLast(OpenAICompatible.chatUrl.length)
+                    url.endsWith("/responses", ignoreCase = true) && url.substringBeforeLast('/').contains("://") -> url.dropLast("/responses".length)
+                    else -> url
+                }
+            }
             .trimEnd('/')
 
         fun fromId(id: String): Service = all.find { it.id == id } ?: Free

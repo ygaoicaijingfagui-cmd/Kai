@@ -139,9 +139,36 @@ internal fun isResponsesApiGptFamily(modelId: String): Boolean {
  * its base URL points at OpenAI, which is what a user reaching for that service as a workaround
  * would configure.
  */
-internal fun requiresResponsesApi(service: Service, modelId: String, baseUrl: String = ""): Boolean {
-    if (service.responsesUrl == null) return false
-    val isOpenAiEndpoint = service == Service.OpenAI || baseUrl.contains("api.openai.com", ignoreCase = true)
-    if (!isOpenAiEndpoint) return false
-    return isResponsesApiGptFamily(modelId)
+internal fun requiresResponsesApi(
+    service: Service,
+    modelId: String,
+    baseUrl: String = "",
+    protocol: ApiProtocol = ApiProtocol.AUTO,
+): Boolean = when (protocol) {
+    ApiProtocol.CHAT -> false
+    ApiProtocol.RESPONSES -> responsesEndpointFor(service) != null
+    ApiProtocol.AUTO -> {
+        if (service.responsesUrl == null) {
+            false
+        } else {
+            val isOpenAiEndpoint = service == Service.OpenAI || baseUrl.contains("api.openai.com", ignoreCase = true)
+            isOpenAiEndpoint && isResponsesApiGptFamily(modelId)
+        }
+    }
+}
+
+/**
+ * The `/responses` endpoint for [service], or null when the service has none.
+ *
+ * Services that publish an explicit [Service.responsesUrl] use it; every other OpenAI-style
+ * service derives one from its chat-completions URL, so a user can pick [ApiProtocol.RESPONSES]
+ * for any provider that actually implements the wire format. Native (non OpenAI-shaped) APIs and
+ * on-device inference get no endpoint, which also hides the choice in the settings UI.
+ */
+internal fun responsesEndpointFor(service: Service): String? {
+    if (service == Service.Free || service.isOnDevice) return null
+    service.responsesUrl?.let { return it }
+    val chatUrl = service.chatUrl
+    if (!chatUrl.endsWith("/chat/completions")) return null
+    return chatUrl.removeSuffix("/chat/completions") + "/responses"
 }

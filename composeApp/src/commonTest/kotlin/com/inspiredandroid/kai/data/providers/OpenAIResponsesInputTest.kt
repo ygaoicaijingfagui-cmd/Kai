@@ -1,6 +1,8 @@
 package com.inspiredandroid.kai.data.providers
 
+import com.inspiredandroid.kai.data.ApiProtocol
 import com.inspiredandroid.kai.data.Service
+import com.inspiredandroid.kai.data.responsesEndpointFor
 import com.inspiredandroid.kai.data.requiresResponsesApi
 import com.inspiredandroid.kai.network.dtos.openaicompatible.OpenAICompatibleChatRequestDto
 import kotlinx.serialization.json.JsonArray
@@ -157,5 +159,32 @@ class OpenAIResponsesInputTest {
         // The OpenAI-Compatible service only qualifies when pointed at OpenAI.
         assertTrue(requiresResponsesApi(Service.OpenAICompatible, "gpt-5.6-luna", "https://api.openai.com/v1"))
         assertFalse(requiresResponsesApi(Service.OpenAICompatible, "gpt-5.6-luna", "http://localhost:11434/v1"))
+    }
+
+    @Test
+    fun `explicit protocol choice overrides the automatic routing`() {
+        // Forcing Responses works for any OpenAI-shaped provider, including relays.
+        assertTrue(requiresResponsesApi(Service.OpenRouter, "openai/gpt-5.6-luna", protocol = ApiProtocol.RESPONSES))
+        assertTrue(
+            requiresResponsesApi(
+                Service.OpenAICompatible,
+                "deepseek-v4",
+                "https://relay.example.com/v1",
+                ApiProtocol.RESPONSES,
+            ),
+        )
+        // Forcing chat completions keeps a gpt-5.6 model on the classic endpoint.
+        assertFalse(requiresResponsesApi(Service.OpenAI, "gpt-5.6-luna", protocol = ApiProtocol.CHAT))
+        // Services with no OpenAI-shaped endpoint never route to /responses.
+        assertFalse(requiresResponsesApi(Service.Anthropic, "claude-sonnet-4-5", protocol = ApiProtocol.RESPONSES))
+        // Auto stays the historical behaviour.
+        assertFalse(requiresResponsesApi(Service.OpenRouter, "openai/gpt-5.6-luna", protocol = ApiProtocol.AUTO))
+    }
+
+    @Test
+    fun `responses endpoint derives from the chat completions url`() {
+        assertEquals("https://api.groq.com/openai/v1/responses", responsesEndpointFor(Service.Groq))
+        assertEquals("/responses", responsesEndpointFor(Service.OpenAICompatible))
+        assertNull(responsesEndpointFor(Service.Anthropic))
     }
 }

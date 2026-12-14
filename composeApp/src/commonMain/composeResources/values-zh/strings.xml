@@ -47,6 +47,11 @@
     <string name="tool_create_calendar_event_description">在用户设备上创建日历事件</string>
     <string name="error_openai_compatible_connection">无法连接到服务器。请确保服务器正在运行。</string>
     <string name="error_openai_compatible_model_not_found">未找到模型。请选择其他模型。</string>
+    <string name="settings_api_protocol_label">接口协议</string>
+    <string name="settings_api_protocol_auto">自动</string>
+    <string name="settings_api_protocol_chat">对话补全</string>
+    <string name="settings_api_protocol_responses">响应接口</string>
+    <string name="settings_api_protocol_hint">自动沿用内置判断。站点只提供 /v1/responses 时选「响应接口」。</string>
     <string name="settings_base_url_label">服务器 URL</string>
     <string name="settings_status_checking">正在检查连接...</string>
     <string name="settings_status_connected">已连接</string>

@@ -1,5 +1,6 @@
 package com.inspiredandroid.kai.testutil
 
+import com.inspiredandroid.kai.data.ApiProtocol
 import com.inspiredandroid.kai.data.Conversation
 import com.inspiredandroid.kai.data.DataRepository
 import com.inspiredandroid.kai.data.EmailAccount
@@ -65,6 +66,7 @@ class FakeDataRepository : DataRepository {
     private val configuredInstances = mutableListOf<ServiceInstance>()
     private val instanceApiKeys = mutableMapOf<String, String>()
     private val instanceBaseUrls = mutableMapOf<String, String>()
+    private val instanceProtocols = mutableMapOf<String, ApiProtocol>()
     private val instanceModels = mutableMapOf<String, MutableStateFlow<List<SettingsModel>>>()
     private var instanceCounter = 0
 
@@ -89,6 +91,7 @@ class FakeDataRepository : DataRepository {
         configuredInstances.removeAll { it.instanceId == instanceId }
         instanceApiKeys.remove(instanceId)
         instanceBaseUrls.remove(instanceId)
+        instanceProtocols.remove(instanceId)
         instanceModels.remove(instanceId)
     }
 
@@ -134,6 +137,12 @@ class FakeDataRepository : DataRepository {
     }
 
     override fun getInstanceBaseUrl(instanceId: String, service: Service): String = instanceBaseUrls[instanceId] ?: if (service is Service.OpenAICompatible) Service.DEFAULT_OPENAI_COMPATIBLE_BASE_URL else ""
+
+    override fun getInstanceApiProtocol(instanceId: String): ApiProtocol = instanceProtocols[instanceId] ?: ApiProtocol.AUTO
+
+    override fun updateInstanceApiProtocol(instanceId: String, protocol: ApiProtocol) {
+        instanceProtocols[instanceId] = protocol
+    }
 
     override fun updateInstanceBaseUrl(instanceId: String, baseUrl: String) {
         instanceBaseUrls[instanceId] = baseUrl

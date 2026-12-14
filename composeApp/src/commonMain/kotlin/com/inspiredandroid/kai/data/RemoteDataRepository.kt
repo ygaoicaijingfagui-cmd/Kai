@@ -265,6 +265,7 @@ class RemoteDataRepository(
             appSettings.getInstanceEffectiveModelId(instanceId).ifEmpty { appSettings.getSelectedModelId(service) }
         },
         baseUrl = getInstanceBaseUrl(instanceId, service),
+        apiProtocol = appSettings.getInstanceApiProtocol(instanceId),
     )
 
     override val chatHistory: MutableStateFlow<List<History>> = MutableStateFlow(emptyList())
@@ -350,6 +351,12 @@ class RemoteDataRepository(
 
     override fun updateInstanceBaseUrl(instanceId: String, baseUrl: String) {
         appSettings.setInstanceBaseUrl(instanceId, baseUrl)
+    }
+
+    override fun getInstanceApiProtocol(instanceId: String): ApiProtocol = appSettings.getInstanceApiProtocol(instanceId)
+
+    override fun updateInstanceApiProtocol(instanceId: String, protocol: ApiProtocol) {
+        appSettings.setInstanceApiProtocol(instanceId, protocol)
     }
 
     override fun getInstanceModels(instanceId: String, service: Service): StateFlow<List<SettingsModel>> = modelsByInstance.getOrPut(instanceId) {
@@ -819,7 +826,7 @@ class RemoteDataRepository(
                 // No tools on this request — strip any historic tool_calls so Groq's strict
                 // validator doesn't see calls to tools we no longer declare.
                 val openAIMessages = buildOpenAIMessages(service, messages, systemPrompt, credentials.modelId, declaredToolNames = emptySet())
-                if (requiresResponsesApi(service, credentials.modelId, credentials.baseUrl)) {
+                if (requiresResponsesApi(service, credentials.modelId, credentials.baseUrl, credentials.apiProtocol)) {
                     val response = call {
                         requests.openAIResponses(service, credentials, toResponsesInput(openAIMessages), requestTimeoutMs = requestTimeoutMs).getOrThrow()
                     }
@@ -1109,7 +1116,7 @@ class RemoteDataRepository(
         // GPT-5.6 and friends reject function tools on chat completions; the same messages are
         // translated to Responses API items instead. Everything before the wire call — prompt
         // assembly, tool-call pairing, context trimming — is shared.
-        val useResponsesApi = requiresResponsesApi(service, credentials.modelId, credentials.baseUrl)
+        val useResponsesApi = requiresResponsesApi(service, credentials.modelId, credentials.baseUrl, credentials.apiProtocol)
         val strategy = object : ToolLoopStrategy {
             override suspend fun chat(history: List<History>, systemPrompt: String?): LoopChatResult {
                 val msgs = trimMessagesForContext(buildOpenAIMessages(service, history, systemPrompt, credentials.modelId, declaredToolNames), contextWindowTokens)

@@ -46,6 +46,8 @@ fun AppSettings.exportToJson(
                             if (modelId.isNotBlank()) put("model_id", JsonPrimitive(modelId))
                             val baseUrl = getInstanceBaseUrl(instance.instanceId)
                             if (baseUrl.isNotBlank()) put("base_url", JsonPrimitive(baseUrl))
+                            val apiProtocol = getInstanceApiProtocol(instance.instanceId)
+                            if (apiProtocol != ApiProtocol.AUTO) put("api_protocol", JsonPrimitive(apiProtocol.key))
                             if (getInstanceUseCustomModel(instance.instanceId)) {
                                 put("use_custom_model", JsonPrimitive(true))
                             }
@@ -201,11 +203,12 @@ fun AppSettings.importFromJson(
                     val service = importedInstances.find { it.instanceId == instanceId }
                         ?.let { Service.fromId(it.serviceId) }
                     if (service == Service.OpenAICompatible && baseUrl.isNotBlank()) {
-                        setInstanceBaseUrl(instanceId, ensureBaseUrlHasVersionPath(baseUrl))
+                        setInstanceBaseUrl(instanceId, ensureBaseUrlHasVersionPath(Service.normalizeOpenAICompatibleBaseUrl(baseUrl)))
                     } else {
                         setInstanceBaseUrl(instanceId, baseUrl)
                     }
                 }
+                setInstanceApiProtocol(instanceId, ApiProtocol.fromKey((obj["api_protocol"] as? JsonPrimitive)?.content))
                 obj["use_custom_model"]?.jsonPrimitive?.content?.toBooleanStrictOrNull()?.let {
                     setInstanceUseCustomModel(instanceId, it)
                 }
