@@ -146,6 +146,7 @@ fun ChatScreen(
     navigationTabBar: (@Composable () -> Unit)? = null,
 ) {
     val uiState by viewModel.state.collectAsStateWithLifecycle()
+    com.inspiredandroid.kai.ui.settings.ChatMediaConfirmation(uiState.currentConversationId)
 
     ChatScreenContent(
         uiState = uiState,

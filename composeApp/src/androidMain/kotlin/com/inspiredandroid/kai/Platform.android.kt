@@ -31,6 +31,9 @@ import com.inspiredandroid.kai.sms.SmsSender
 import com.inspiredandroid.kai.sms.declaresReadSms
 import com.inspiredandroid.kai.tools.AppPermission
 import com.inspiredandroid.kai.tools.CalendarRepository
+import com.inspiredandroid.kai.data.MediaStore
+import com.inspiredandroid.kai.tools.MediaTools
+import com.inspiredandroid.kai.ui.settings.confirmChatMedia
 import com.inspiredandroid.kai.tools.CommonTools
 import com.inspiredandroid.kai.tools.CreateCalendarEventTool
 import com.inspiredandroid.kai.tools.NotificationHelper
@@ -170,7 +173,7 @@ actual fun createLegacySettings(): Settings? {
 // ones no per-tool switch controls — chat resolves display names from here, and an omission shows
 // the raw tool id instead. Tools driven by a master toggle carry `userToggleable = false`, which
 // is what keeps them out of the Tools tab.
-actual fun getPlatformToolDefinitions(): List<ToolInfo> = CommonTools.commonToolDefinitions +
+actual fun getPlatformToolDefinitions(): List<ToolInfo> = CommonTools.commonToolDefinitions + MediaTools.definitions +
     listOf(
         SendNotificationTool.toolInfo,
         CreateCalendarEventTool.toolInfo,
@@ -196,6 +199,7 @@ actual fun getAvailableTools(): List<Tool> {
         mcpServerManager = mcpServerManager,
         emailStore = emailStore,
     ) {
+        addAll(MediaTools.available(MediaStore(appSettings.settings), { appSettings.isToolEnabled(it) }, ::confirmChatMedia))
         if (appSettings.isToolEnabled(SendNotificationTool.ID)) {
             val notificationPermissionController: PermissionController =
                 KoinJavaComponent.get(PermissionController::class.java, permissionQualifier(AppPermission.POST_NOTIFICATIONS))

@@ -19,6 +19,9 @@ import com.inspiredandroid.kai.data.TaskStore
 import com.inspiredandroid.kai.mcp.McpServerManager
 import com.inspiredandroid.kai.network.tools.Tool
 import com.inspiredandroid.kai.network.tools.ToolInfo
+import com.inspiredandroid.kai.data.MediaStore
+import com.inspiredandroid.kai.tools.MediaTools
+import com.inspiredandroid.kai.ui.settings.confirmChatMedia
 import com.inspiredandroid.kai.tools.CommonTools
 import com.inspiredandroid.kai.tools.ProcessManagerTool
 import com.inspiredandroid.kai.tools.ShellCommandTool
@@ -139,7 +142,7 @@ actual fun createSecureSettings(): Settings = EncryptedFileSettings()
 
 actual fun createLegacySettings(): Settings? = null // Same storage location, no migration needed
 
-actual fun getPlatformToolDefinitions(): List<ToolInfo> = listOf(ShellCommandTool.toolInfo, ProcessManagerTool.toolInfo) + CommonTools.commonToolDefinitions
+actual fun getPlatformToolDefinitions(): List<ToolInfo> = listOf(ShellCommandTool.toolInfo, ProcessManagerTool.toolInfo) + CommonTools.commonToolDefinitions + MediaTools.definitions
 
 actual fun getAvailableTools(): List<Tool> {
     val appSettings: AppSettings by inject(AppSettings::class.java)
@@ -155,6 +158,7 @@ actual fun getAvailableTools(): List<Tool> {
         mcpServerManager = mcpServerManager,
         emailStore = emailStore,
     ) {
+        addAll(MediaTools.available(MediaStore(appSettings.settings), { appSettings.isToolEnabled(it) }, ::confirmChatMedia))
         // manage_process rides the shell switch — it only inspects processes that tool started.
         if (appSettings.isToolEnabled(ShellCommandTool.schema.name, defaultEnabled = false)) {
             add(ShellCommandTool)

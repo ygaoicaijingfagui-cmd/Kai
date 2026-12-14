@@ -3,6 +3,7 @@
 package com.inspiredandroid.kai.data
 
 import com.inspiredandroid.kai.SandboxController
+import com.inspiredandroid.kai.tools.MediaTools
 import com.inspiredandroid.kai.compressImageBytes
 import com.inspiredandroid.kai.currentPlatform
 import com.inspiredandroid.kai.data.providers.buildAnthropicMessages
@@ -128,7 +129,7 @@ internal val LOCAL_TOOL_ALLOWLIST = setOf(
     "memory_forget",
     "memory_reinforce",
     "execute_shell_command",
-)
+) + MediaTools.names
 
 /**
  * The Responses API reports a failed turn inside a 200 body (`status: "failed"`), which would
@@ -574,7 +575,7 @@ class RemoteDataRepository(
         // Native litert-lm `automaticToolCalling` owns the tool loop — our allowlisted
         // tools are passed once via [localToolDescriptionJson] and the engine drives them.
         val localTools: List<LocalTool> = if (localModelDeclaresTools(model.id)) {
-            getLocalSafeTools().map { tool ->
+            getLocalSafeTools().filter { history === chatHistory || it.schema.name !in MediaTools.names }.map { tool ->
                 LocalTool(
                     name = tool.schema.name,
                     descriptionJsonString = localToolDescriptionJson(tool),
@@ -744,7 +745,9 @@ class RemoteDataRepository(
         }
 
         val creds = instanceCredentials(instanceId, service)
-        val tools = if (supportsTools(creds.modelId)) getAvailableTools() else emptyList()
+        val tools = if (supportsTools(creds.modelId)) {
+            getAvailableTools().filter { history === chatHistory || it.schema.name !in MediaTools.names }
+        } else emptyList()
 
         if (tools.isEmpty()) {
             return plainChat(service, creds, messages, systemPrompt, strictEmptyResponse = true)
@@ -1402,7 +1405,11 @@ class RemoteDataRepository(
                 toolCalls.map { (callId, name, arguments) ->
                     async {
                         val mark = kotlin.time.TimeSource.Monotonic.markNow()
-                        val result = toolExecutor.executeTool(name, arguments, conversationIdSnapshot)
+                        val result = if (history !== chatHistory && name in MediaTools.names) {
+                            toolErrorJson("Media generation needs an interactive chat.")
+                        } else {
+                            toolExecutor.executeTool(name, arguments, conversationIdSnapshot)
+                        }
                         TimedResult(callId, name, result, mark.elapsedNow().inWholeMilliseconds)
                     }
                 }.awaitAll()

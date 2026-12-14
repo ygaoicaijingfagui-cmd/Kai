@@ -46,6 +46,8 @@ import com.inspiredandroid.kai.httpClient
 import com.inspiredandroid.kai.network.MediaGenerator
 import com.inspiredandroid.kai.network.MediaOutput
 import com.inspiredandroid.kai.saveMediaFile
+import com.inspiredandroid.kai.tools.MediaRequest
+import com.inspiredandroid.kai.tools.mediaError
 import com.inspiredandroid.kai.ui.KaiOutlinedTextField
 import com.inspiredandroid.kai.ui.kaiAdaptiveCardBorder
 import com.inspiredandroid.kai.ui.kaiAdaptiveCardColors
@@ -53,7 +55,9 @@ import io.ktor.client.plugins.HttpTimeout
 import kotlin.random.Random
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -70,11 +74,144 @@ private object MediaSession {
             }
         })
     }
+    var pending by mutableStateOf<PendingMedia?>(null)
     var busy by mutableStateOf(false)
     var status by mutableStateOf("")
     var error by mutableStateOf<String?>(null)
     var savedPaths by mutableStateOf<List<String>>(emptyList())
     var preview by mutableStateOf<ImageBitmap?>(null)
+}
+
+private class PendingMedia(val request: MediaRequest) {
+    val reply = CompletableDeferred<Map<String, Any>>()
+}
+
+// All admission and confirmation transitions run on Main. An approved job belongs to the
+// media session so cancelling the chat response cannot discard a paid download.
+internal suspend fun confirmChatMedia(request: MediaRequest): Map<String, Any> = withContext(Dispatchers.Main) {
+    if (MediaSession.busy || MediaSession.pending != null) {
+        return@withContext mediaError("已有媒体请求，请勿重复提交。")
+    }
+    val pending = PendingMedia(request)
+    MediaSession.pending = pending
+    try {
+        withTimeoutOrNull(300_000L) { pending.reply.await() }
+            ?: if (MediaSession.pending === pending) {
+                mediaError("确认超时，未提交。")
+            } else {
+                pending.reply.await()
+            }
+    } finally {
+        if (MediaSession.pending === pending) MediaSession.pending = null
+    }
+}
+
+@Composable
+internal fun ChatMediaConfirmation(conversationId: String?) {
+    val pending = MediaSession.pending ?: return
+    val request = pending.request
+    if (conversationId != request.conversationId) return
+    androidx.compose.runtime.key(pending) {
+        MediaGenerateDialog(
+            services = request.choices,
+            initial = request.initial,
+            initialPrompt = request.prompt,
+            initialCount = request.count,
+            destination = request.folder,
+            onDismiss = {
+                if (MediaSession.pending === pending) {
+                    MediaSession.pending = null
+                    pending.reply.complete(mediaError("用户取消，未提交。"))
+                }
+            },
+            onGenerate = { service, prompt, count ->
+                if (MediaSession.pending === pending) {
+                    MediaSession.pending = null
+                    if (MediaSession.busy || !request.stillEnabled(service)) {
+                        pending.reply.complete(mediaError("服务忙或设置已变更，未提交。"))
+                    } else {
+                        MediaSession.start(service, prompt, count, request.folder, pending)
+                    }
+                }
+            },
+        )
+    }
+}
+
+private fun MediaSession.start(
+    service: MediaServiceConfig,
+    prompt: String,
+    count: Int,
+    destination: String,
+    chat: PendingMedia? = null,
+) {
+    busy = true
+    scope.launch {
+        error = null
+        savedPaths = emptyList()
+        preview = null
+        status = "检查保存目录…"
+        var submitted = false
+        try {
+            if (!withContext(getBackgroundDispatcher()) { canWriteMediaFolder(destination) }) {
+                error = "目录不可写，未提交生成。请检查文件权限或更换目录。"
+                status = destination
+                return@launch
+            }
+            submitted = true
+            status = "请求 ${service.model}…"
+            val image = service.kind == MediaKind.IMAGE
+            val outputs: List<MediaOutput> = if (image) {
+                withContext(getBackgroundDispatcher()) { generator.generateImages(service, prompt, count) }
+            } else {
+                listOf(generator.generateVideo(service, prompt) { status = it })
+            }
+            val stamp = Clock.System.now().toEpochMilliseconds()
+            val paths = withContext(getBackgroundDispatcher()) {
+                outputs.mapNotNull { output ->
+                    val ext = output.extension() ?: return@mapNotNull null
+                    saveMediaFile(destination, "$stamp-${output.baseName}.$ext", output.bytes)
+                }
+            }
+            savedPaths = paths
+            val expected = if (image) count else 1
+            status = if (paths.size == expected) {
+                "已保存 ${paths.size} 个文件"
+            } else {
+                "已保存 ${paths.size}/$expected 个文件。请检查 $destination 和服务商记录，避免重复扣费。"
+            }
+            if (image) {
+                preview = withContext(getBackgroundDispatcher()) {
+                    try {
+                        decodeToImageBitmap(outputs.first().bytes)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            status = if (submitted) "请先核对服务商记录，避免重复提交。" else "未提交生成"
+            error = e.message ?: "生成失败"
+        } finally {
+            busy = false
+            // Never forward provider errors, authentication headers, or URLs to chat.
+            chat?.reply?.complete(
+                when {
+                    !submitted -> mediaError("无法写入保存目录，未提交生成。请检查设置和文件权限。")
+                    savedPaths.isEmpty() -> mediaError("未能保存文件，请检查媒体页和服务商记录，避免重复扣费。")
+                    else -> mapOf(
+                        "success" to (savedPaths.size == count),
+                        "model" to service.model,
+                        "paths" to savedPaths,
+                        "requested" to count,
+                        "retry" to false,
+                    )
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -143,6 +280,7 @@ internal fun MediaContent() = with(MediaSession) {
                     }) { Text("添加") }
                 }
 
+                Text("支持工具调用的聊天模型可以请求生图或制作视频，确认后才会提交。可在工具页分别关闭。", style = MaterialTheme.typography.bodySmall)
                 if (services.isEmpty()) {
                     Text(
                         "还没有配置。添加一个服务，填服务商地址（含 /v1）、密钥和模型 ID 即可。",
@@ -186,7 +324,7 @@ internal fun MediaContent() = with(MediaSession) {
 
                 if (services.isNotEmpty()) {
                     Button(
-                        enabled = !busy,
+                        enabled = !busy && pending == null,
                         onClick = { generating = services.first() },
                     ) { Text("生成") }
                 }
@@ -236,56 +374,9 @@ internal fun MediaContent() = with(MediaSession) {
             initial = target,
             onDismiss = { if (!busy) generating = null },
             onGenerate = { service, prompt, count ->
-                if (busy) return@MediaGenerateDialog
-                busy = true
+                if (busy || pending != null) return@MediaGenerateDialog
                 generating = null
-                val destination = folder.trim().ifBlank { MediaStore.DEFAULT_FOLDER }
-                scope.launch {
-                    error = null
-                    savedPaths = emptyList()
-                    preview = null
-                    status = "检查保存目录…"
-                    var submitted = false
-                    try {
-                        if (!withContext(getBackgroundDispatcher()) { canWriteMediaFolder(destination) }) {
-                            error = "目录不可写，未提交生成。请检查文件权限或更换目录。"
-                            status = destination
-                            return@launch
-                        }
-                        submitted = true
-                        status = "请求 ${service.model}…"
-                        val image = service.kind == MediaKind.IMAGE
-                        val outputs: List<MediaOutput> = if (image) {
-                            withContext(getBackgroundDispatcher()) { generator.generateImages(service, prompt, count) }
-                        } else {
-                            listOf(generator.generateVideo(service, prompt) { status = it })
-                        }
-                        val stamp = Clock.System.now().toEpochMilliseconds()
-                        val paths = withContext(getBackgroundDispatcher()) {
-                            outputs.mapNotNull { output ->
-                                val ext = output.extension() ?: return@mapNotNull null
-                                saveMediaFile(destination, "$stamp-${output.baseName}.$ext", output.bytes)
-                            }
-                        }
-                        savedPaths = paths
-                        val expected = if (image) count else 1
-                        status = if (paths.size == expected) {
-                            "已保存 ${paths.size} 个文件"
-                        } else {
-                            "已保存 ${paths.size}/$expected 个文件。请检查 $destination 和服务商记录，避免重复扣费。"
-                        }
-                        if (image) {
-                            preview = withContext(getBackgroundDispatcher()) { decodeToImageBitmap(outputs.first().bytes) }
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        status = if (submitted) "请先核对服务商记录，避免重复提交。" else "未提交生成"
-                        error = e.message ?: "生成失败"
-                    } finally {
-                        busy = false
-                    }
-                }
+                MediaSession.start(service, prompt, count, store.folder())
             },
         )
     }
@@ -406,16 +497,19 @@ private fun MediaServiceEditorDialog(
 private fun MediaGenerateDialog(
     services: List<MediaServiceConfig>,
     initial: MediaServiceConfig,
+    initialPrompt: String = "",
+    initialCount: Int = 1,
+    destination: String? = null,
     onDismiss: () -> Unit,
     onGenerate: (MediaServiceConfig, String, Int) -> Unit,
 ) {
     var selected by remember { mutableStateOf(initial) }
-    var prompt by remember { mutableStateOf("") }
-    var count by remember { mutableStateOf("1") }
+    var prompt by remember { mutableStateOf(initialPrompt) }
+    var count by remember { mutableStateOf(initialCount.toString()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("生成") },
+        title = { Text(if (destination == null) "生成" else "确认生成并保存") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 services.forEach { service ->
@@ -429,6 +523,16 @@ private fun MediaGenerateDialog(
                             )
                         }
                     }
+                }
+                val details = if (selected.kind == MediaKind.IMAGE) {
+                    selected.size.ifBlank { "默认尺寸" }
+                } else {
+                    "${selected.resolution} · ${selected.duration} 秒"
+                }
+                Text(details, style = MaterialTheme.typography.bodySmall)
+                destination?.let {
+                    Text("发送至 ${selected.baseUrl.substringAfter("//").substringBefore("/")} · 保存到 $it", style = MaterialTheme.typography.bodySmall)
+                    Text("确认后可能扣费。停止聊天不会撤回已提交的任务。", style = MaterialTheme.typography.bodySmall)
                 }
                 KaiOutlinedTextField(
                     value = prompt,
