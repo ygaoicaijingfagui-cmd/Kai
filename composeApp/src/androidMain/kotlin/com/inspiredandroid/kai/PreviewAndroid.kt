@@ -102,20 +102,20 @@ fun installPreview(context: Context) {
             uri = null
         }
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            Text("聊天与任务", style = MaterialTheme.typography.titleMedium)
+            Text("聊天与任务", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Row {
                 TextButton(onClick = { pick.launch("image/*") }) { Text("选择聊天背景") }
                 TextButton(onClick = { file.delete(); revision.value++ }) { Text("恢复默认") }
             }
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("任务完成通知", Modifier.weight(1f))
+                Text("任务完成通知", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
                 Switch(checked = notify, onCheckedChange = { enabled ->
                     if (enabled && Build.VERSION.SDK_INT >= 33) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                     else setNotify(enabled)
                 })
             }
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("上下文用量", Modifier.weight(1f))
+                Text("上下文用量", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
                 Switch(checked = PreviewHooks.showBudget.value, onCheckedChange = {
                     PreviewHooks.showBudget.value = it
                     prefs.edit().putBoolean("budget", it).apply()

@@ -1129,7 +1129,6 @@ private fun TaskStrip(history: List<History>) {
     Text("工具 $rounds 轮 · $label · 已返回 ${recent.count { it.role == History.Role.TOOL }} 项 · ${seconds}s",
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         style = MaterialTheme.typography.labelMedium, maxLines = 2)
-    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
 }
 
 @Composable

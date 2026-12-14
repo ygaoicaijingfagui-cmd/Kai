@@ -227,10 +227,12 @@ internal fun MediaContent() = with(MediaSession) {
         store.saveServices(next)
     }
 
+    // Translucent cards cannot infer a matching text color from their background.
+    val cardColors = kaiAdaptiveCardColors().copy(contentColor = MaterialTheme.colorScheme.onSurface)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(
             Modifier.fillMaxWidth(),
-            colors = kaiAdaptiveCardColors(),
+            colors = cardColors,
             border = kaiAdaptiveCardBorder(),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -261,7 +263,7 @@ internal fun MediaContent() = with(MediaSession) {
 
         Card(
             Modifier.fillMaxWidth(),
-            colors = kaiAdaptiveCardColors(),
+            colors = cardColors,
             border = kaiAdaptiveCardBorder(),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -334,7 +336,7 @@ internal fun MediaContent() = with(MediaSession) {
         if (busy || status.isNotBlank() || savedPaths.isNotEmpty() || error != null) {
             Card(
                 Modifier.fillMaxWidth(),
-                colors = kaiAdaptiveCardColors(),
+                colors = cardColors,
                 border = kaiAdaptiveCardBorder(),
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -398,6 +400,8 @@ private fun MediaServiceEditorDialog(
     var duration by remember { mutableStateOf(draft.duration.toString()) }
 
     AlertDialog(
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         onDismissRequest = onDismiss,
         title = { Text(if (draft.name.isBlank()) "添加媒体服务" else "编辑媒体服务") },
         text = {
@@ -508,6 +512,8 @@ private fun MediaGenerateDialog(
     var count by remember { mutableStateOf(initialCount.toString()) }
 
     AlertDialog(
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         onDismissRequest = onDismiss,
         title = { Text(if (destination == null) "生成" else "确认生成并保存") },
         text = {
